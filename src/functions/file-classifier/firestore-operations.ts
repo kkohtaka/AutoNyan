@@ -99,8 +99,9 @@ export interface ReorganizationOutcome {
     path: string[];
     organizationFingerprint: string;
   };
-  // Set when a name was generated under the destination's current rule,
-  // whether or not it replaced the old one.
+  // Set when the destination's current rule becomes the one the name is
+  // held to: a name was generated under it, whether or not it replaced the
+  // old one, or a name with no recorded rule moved under it.
   namingRuleHash?: string;
   error?: string;
 }
