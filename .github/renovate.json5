@@ -58,7 +58,7 @@
       commitMessagePrefix: "chore(terraform):",
       groupName: "Terraform",
       description:
-        "Group Terraform version updates across devcontainer and GitHub Actions",
+        "Group Terraform version updates across devcontainer, GitHub Actions and the dev-tools setup script",
     },
     {
       matchManagers: ["github-actions"],
@@ -113,6 +113,25 @@
       matchStrings: ["ARG TFLINT_VERSION=(?<currentValue>v[0-9.]+)"],
       datasourceTemplate: "github-releases",
       depNameTemplate: "terraform-linters/tflint",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^scripts/setup-dev-tools\\.sh$/"],
+      matchStrings: [
+        'TFLINT_VERSION=\\$\\{TFLINT_VERSION:-"(?<currentValue>v[0-9.]+)"\\}',
+      ],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "terraform-linters/tflint",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^scripts/setup-dev-tools\\.sh$/"],
+      matchStrings: [
+        'TERRAFORM_VERSION=\\$\\{TERRAFORM_VERSION:-"(?<currentValue>[^"]+)"\\}',
+      ],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "hashicorp/terraform",
+      extractVersionTemplate: "^v?(?<version>.*)$",
     },
     {
       customType: "regex",
