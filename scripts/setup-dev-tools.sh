@@ -10,8 +10,8 @@
 
 set -euo pipefail
 
-TFLINT_VERSION=${TFLINT_VERSION:-"v0.50.3"}
-TERRAFORM_VERSION=${TERRAFORM_VERSION:-"1.8.5"}
+TFLINT_VERSION=${TFLINT_VERSION:-"v0.66.0"}
+TERRAFORM_VERSION=${TERRAFORM_VERSION:-"1.17.2"}
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TFLINT_CONFIG="${SCRIPT_DIR}/../terraform/.tflint.hcl"
@@ -20,6 +20,16 @@ TFLINT_PLUGIN_ROOT=${TFLINT_PLUGIN_DIR:-"${HOME}/.tflint.d/plugins"}
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
+# Both print nothing when the tool is absent, and the version in the same
+# spelling as its pin above.
+tflint_installed_version() {
+	tflint --version 2>/dev/null | awk 'NR == 1 { print "v" $NF }' || true
+}
+
+terraform_installed_version() {
+	terraform version 2>/dev/null | awk 'NR == 1 { sub(/^v/, "", $2); print $2 }' || true
+}
+
 echo "Installing development tools..."
 
 echo "  - shellcheck, shfmt, yamllint, unzip (apt)"
@@ -27,20 +37,25 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y --no-install-recommends shellcheck shfmt yamllint unzip
 
-if command -v tflint >/dev/null 2>&1; then
-	echo "  - tflint already installed ($(tflint --version | head -1))"
+# A tool found at another version is replaced rather than kept. A machine
+# restored from an earlier image already has both, so keeping whatever is
+# there would leave it on the old pins for good while reporting success.
+installed_tflint=$(tflint_installed_version)
+if [ "${installed_tflint}" = "${TFLINT_VERSION}" ]; then
+	echo "  - tflint ${TFLINT_VERSION} already installed"
 else
-	echo "  - tflint ${TFLINT_VERSION}"
+	echo "  - tflint ${TFLINT_VERSION}${installed_tflint:+ (replacing ${installed_tflint})}"
 	curl -fsSL -o "${TMP_DIR}/tflint.zip" \
 		"https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/tflint_linux_amd64.zip"
 	unzip -o -q "${TMP_DIR}/tflint.zip" -d /usr/local/bin
 	chmod +x /usr/local/bin/tflint
 fi
 
-if command -v terraform >/dev/null 2>&1; then
-	echo "  - terraform already installed ($(terraform version | head -1))"
+installed_terraform=$(terraform_installed_version)
+if [ "${installed_terraform}" = "${TERRAFORM_VERSION}" ]; then
+	echo "  - terraform ${TERRAFORM_VERSION} already installed"
 else
-	echo "  - terraform ${TERRAFORM_VERSION}"
+	echo "  - terraform ${TERRAFORM_VERSION}${installed_terraform:+ (replacing ${installed_terraform})}"
 	curl -fsSL -o "${TMP_DIR}/terraform.zip" \
 		"https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
 	unzip -o -q "${TMP_DIR}/terraform.zip" -d /usr/local/bin
@@ -85,6 +100,14 @@ shellcheck --version | grep version: | tail -1
 yamllint --version
 shfmt --version
 terraform version | head -1
+
+# The binaries above go to /usr/local/bin. A copy earlier on PATH would keep
+# winning, and lint would run on it without anything saying so.
+if [ "$(tflint_installed_version)" != "${TFLINT_VERSION}" ] ||
+	[ "$(terraform_installed_version)" != "${TERRAFORM_VERSION}" ]; then
+	echo "tflint or terraform on PATH is not the pinned version; another install shadows /usr/local/bin" >&2
+	exit 1
+fi
 
 # --chdir makes tflint read terraform/.tflint.hcl. A missing plugin does not fail
 # `tflint --version`; it just omits that ruleset's line, so the bootstrap would
