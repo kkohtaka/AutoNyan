@@ -169,10 +169,12 @@ re-examination of *Uncategorized*.
   touched.
 - **Files AutoNyan did not file.** A file you put into a category folder
   directly was never read, so there is nothing to re-organize it by.
-- **Arrangements that were already in place when this feature arrived.**
-  Documents filed before it existed are re-organized from the *next* change to
-  their folder onward. A rule or subfolder you had set up earlier does not
-  trigger anything by itself; edit the description to have it applied.
+- **Names that were already in place when this feature arrived.** A document
+  filed before it existed keeps its name until the *next* change to its
+  folder's naming rule. A rule you had set up earlier does not rename anything
+  by itself; edit the description to have it applied. Subfolders are different:
+  such a document is checked once against the subfolders its folder already
+  has, and moved into the one that fits without being renamed.
 
 **What you are told.** A re-organization sends no email per document. You get
 **one summary email per folder** for each run, listing every file that was
