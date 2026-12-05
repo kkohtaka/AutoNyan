@@ -66,14 +66,14 @@ describe('sweepFiledDocuments', () => {
   let documentsByFolder: Record<string, StoredDocument[]>;
   let callOrder: string[];
 
-  const sweep = (limit = 50) =>
+  const sweep = (limit = 50, categoryFolders = tree) =>
     sweepFiledDocuments({
       firestore: {
         collection: jest.fn().mockReturnValue({ where: mockWhere }),
       } as unknown as Firestore,
       topic: { publishMessage: mockPublishMessage } as unknown as Topic,
       auth: {} as DriveAuth,
-      categoryFolders: tree,
+      categoryFolders,
       limit,
       batchId: 'batch-1',
     });
@@ -206,19 +206,91 @@ describe('sweepFiledDocuments', () => {
     expect(result).toEqual({ candidates: 0, republished: 0, skipped: 0 });
   });
 
-  it("should adopt a document filed before fingerprints were recorded under the folder's current state", async () => {
-    documentsByFolder['folder-invoices'] = [
-      filed({ organizationFingerprint: undefined, namingRuleHash: undefined }),
-    ];
+  describe('a document filed before fingerprints were recorded', () => {
+    const acme: CategoryFolder = {
+      id: 'folder-acme',
+      name: '取引先A',
+      path: ['請求書', '取引先A'],
+      parentId: 'folder-invoices',
+    };
+    const nestedTree = [invoices, acme, contracts];
+    const currentRuleHash = namingRuleHash('YYYY-MM_発行元');
 
-    const result = await sweep();
-
-    expect(mockPublishMessage).not.toHaveBeenCalled();
-    expect(mockUpdate).toHaveBeenCalledWith({
-      organizationFingerprint: currentFingerprint,
-      namingRuleHash: namingRuleHash('YYYY-MM_発行元'),
+    beforeEach(() => {
+      documentsByFolder['folder-invoices'] = [
+        filed({
+          organizationFingerprint: undefined,
+          namingRuleHash: undefined,
+        }),
+      ];
     });
-    expect(result.republished).toBe(0);
+
+    it("should be adopted under the folder's current state when the folder has no subfolders", async () => {
+      const result = await sweep();
+
+      expect(mockPublishMessage).not.toHaveBeenCalled();
+      expect(mockGetFileState).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mockUpdate).toHaveBeenCalledWith({
+        organizationFingerprint: currentFingerprint,
+        namingRuleHash: currentRuleHash,
+      });
+      expect(result).toEqual({ candidates: 0, republished: 0, skipped: 0 });
+    });
+
+    it('should be republished without a naming rule hash when the folder has subfolders', async () => {
+      const result = await sweep(50, nestedTree);
+
+      expect(mockPublishMessage).toHaveBeenCalledTimes(1);
+      const { json } = mockPublishMessage.mock.calls[0][0];
+      expect(json).toMatchObject({
+        firestoreDocId: 'folder-invoices-doc-0',
+        reorganization: true,
+        currentFolderId: 'folder-invoices',
+      });
+      expect(json).not.toHaveProperty('namingRuleHash');
+      expect(result).toEqual({ candidates: 1, republished: 1, skipped: 0 });
+    });
+
+    it("should record the folder's current naming rule before publishing", async () => {
+      await sweep(50, nestedTree);
+
+      expect(callOrder).toEqual([
+        'update:reorganization,namingRuleHash',
+        'publish',
+        'update:organizationFingerprint',
+      ]);
+      expect(mockUpdate).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ namingRuleHash: currentRuleHash })
+      );
+      expect(mockUpdate).toHaveBeenNthCalledWith(2, {
+        organizationFingerprint: folderOrganizationFingerprint(
+          nestedTree,
+          'folder-invoices'
+        ),
+      });
+    });
+
+    it('should be adopted where it is when the user has changed the file by hand', async () => {
+      mockGetFileState.mockResolvedValue({
+        name: '手で付けた名前.pdf',
+        parents: ['folder-invoices'],
+      });
+
+      const result = await sweep(50, nestedTree);
+
+      expect(mockPublishMessage).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+      expect(mockUpdate).toHaveBeenCalledWith({
+        organizationFingerprint: folderOrganizationFingerprint(
+          nestedTree,
+          'folder-invoices'
+        ),
+        namingRuleHash: currentRuleHash,
+      });
+      expect(result).toEqual({ candidates: 1, republished: 0, skipped: 1 });
+    });
   });
 
   it('should accept a file that still has its original name', async () => {

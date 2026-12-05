@@ -71,6 +71,9 @@ export async function sweepFiledDocuments(
     const ruleHash = namingRuleHash(
       resolveNamingRule(categoryFolders, folder.id)
     );
+    const hasSubfolders = categoryFolders.some(
+      (candidate) => candidate.parentId === folder.id
+    );
 
     const snapshot = await firestore
       .collection(EXTRACTED_TEXTS_COLLECTION)
@@ -93,14 +96,23 @@ export async function sweepFiledDocuments(
       }
 
       // A document filed before fingerprints were recorded says nothing about
-      // the folder it was filed under, so there is no change to detect. It is
-      // adopted under the folder's current state rather than re-evaluated:
-      // otherwise the first sweep after the field was introduced would rename
-      // every document the pipeline ever filed.
-      if (typeof triage.organizationFingerprint !== 'string') {
+      // the folder it was filed under, so there is no change to detect. Its
+      // name is adopted under the folder's current rule rather than
+      // re-evaluated: otherwise the first sweep after the field was
+      // introduced would rename every document the pipeline ever filed.
+      const unfingerprinted =
+        typeof triage.organizationFingerprint !== 'string';
+      const adoptedRule = unfingerprinted ? { namingRuleHash: ruleHash } : {};
+
+      // Its place is a different matter. Adopting it where the folder already
+      // has subfolders would take them for a baseline the document was never
+      // classified against, and it would not reach one until the folder
+      // changed again. So only a folder with nowhere to move to is adopted
+      // outright.
+      if (unfingerprinted && !hasSubfolders) {
         await doc.ref.update({
           organizationFingerprint: fingerprint,
-          namingRuleHash: ruleHash,
+          ...adoptedRule,
         });
         continue;
       }
@@ -114,7 +126,10 @@ export async function sweepFiledDocuments(
         });
         // Recorded so the document is not reconsidered until the folder
         // changes again.
-        await doc.ref.update({ organizationFingerprint: fingerprint });
+        await doc.ref.update({
+          organizationFingerprint: fingerprint,
+          ...adoptedRule,
+        });
         skipped++;
       };
 
@@ -164,7 +179,7 @@ export async function sweepFiledDocuments(
       // Written before publishing: the classifier fills in the outcome on
       // this record, and writing the request after it could overwrite an
       // outcome that had already arrived.
-      await doc.ref.update({ reorganization: request });
+      await doc.ref.update({ reorganization: request, ...adoptedRule });
 
       await topic.publishMessage({
         json: {
@@ -184,7 +199,9 @@ export async function sweepFiledDocuments(
           reorganizationBatchId: batchId,
           currentFolderId: folder.id,
           currentFileName: fileState.name,
-          ...(typeof triage.namingRuleHash === 'string'
+          // Left out for an adopted name: without a hash to compare, the
+          // classifier moves the document but never renames it.
+          ...(!unfingerprinted && typeof triage.namingRuleHash === 'string'
             ? { namingRuleHash: triage.namingRuleHash }
             : {}),
         },

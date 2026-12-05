@@ -119,6 +119,12 @@ export async function reorganizeDocument(
     typeof request.namingRuleHash === 'string' &&
     request.namingRuleHash !== destinationRuleHash;
 
+  // A name with no recorded rule is taken as following whichever rule covers
+  // the folder it ends up in. Left on the rule of the folder it came from, it
+  // would be renamed by the next unrelated change to the subfolder.
+  const adoptDestinationRule =
+    moved && typeof request.namingRuleHash !== 'string';
+
   let newFileName: string | null = null;
 
   if (renameDue) {
@@ -167,7 +173,9 @@ export async function reorganizeDocument(
           },
         }
       : {}),
-    ...(renameDue ? { namingRuleHash: destinationRuleHash } : {}),
+    ...(renameDue || adoptDestinationRule
+      ? { namingRuleHash: destinationRuleHash }
+      : {}),
   };
 
   if (!moved && !newFileName) {

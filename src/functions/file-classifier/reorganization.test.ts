@@ -310,11 +310,55 @@ describe('reorganizeDocument', () => {
     });
   });
 
-  it('should not rename a document whose naming rule hash was never recorded', async () => {
-    const outcome = await run(flatTree, { namingRuleHash: undefined });
+  describe('when the naming rule hash was never recorded', () => {
+    it('should not rename the document', async () => {
+      const outcome = await run(flatTree, { namingRuleHash: undefined });
 
-    expect(mockGenerateFileName).not.toHaveBeenCalled();
-    expect(outcome.status).toBe('unchanged');
+      expect(mockGenerateFileName).not.toHaveBeenCalled();
+      expect(outcome).toEqual({
+        status: 'unchanged',
+        previousFileName: '20260115_ネコ商会.pdf',
+      });
+    });
+
+    it('should move the document into a matching subfolder without renaming it, even under a rule of its own', async () => {
+      classifiedInto(globex);
+
+      const outcome = await run(nestedTree, { namingRuleHash: undefined });
+
+      expect(mockGenerateFileName).not.toHaveBeenCalled();
+      expect(mockMoveFileInDrive).toHaveBeenCalledTimes(1);
+      expect(mockMoveFileInDrive).toHaveBeenCalledWith(
+        auth,
+        'file-123',
+        'folder-globex',
+        undefined
+      );
+      expect(outcome).toEqual({
+        status: 'changed',
+        previousFileName: '20260115_ネコ商会.pdf',
+        newFolder: {
+          id: 'folder-globex',
+          path: ['請求書', '取引先B'],
+          organizationFingerprint: folderOrganizationFingerprint(
+            nestedTree,
+            'folder-globex'
+          ),
+        },
+        // Held to the subfolder's rule from here on, so only a change to that
+        // rule renames it.
+        namingRuleHash: namingRuleHash('YYYYMMDD_番号'),
+      });
+    });
+
+    it('should leave the recorded rule alone when the document stays in its folder', async () => {
+      classifiedInto(invoices);
+
+      const outcome = await run(nestedTree, { namingRuleHash: undefined });
+
+      expect(mockMoveFileInDrive).not.toHaveBeenCalled();
+      expect(outcome).not.toHaveProperty('namingRuleHash');
+    });
   });
 
   it('should leave the file alone when its folder is no longer a category', async () => {
