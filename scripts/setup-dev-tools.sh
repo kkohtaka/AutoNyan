@@ -11,7 +11,7 @@
 set -euo pipefail
 
 TFLINT_VERSION=${TFLINT_VERSION:-"v0.66.0"}
-TERRAFORM_VERSION=${TERRAFORM_VERSION:-"1.17.2"}
+TERRAFORM_VERSION=${TERRAFORM_VERSION:-"1.17.3"}
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TFLINT_CONFIG="${SCRIPT_DIR}/../terraform/.tflint.hcl"
