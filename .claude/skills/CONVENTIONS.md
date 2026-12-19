@@ -191,6 +191,15 @@ than letting it fail in one environment:
   delegates to one of them states what to do instead in a cloud session and
   points at the `kkohtaka/agent-skills` package, rather than editing it.
 
+**Exception — a skill with exactly one caller.** An unattended skill (§4.3)
+started only by one scheduled runner in one fixed environment may keep a single
+route, because a second route would be untested code for a case that cannot
+arise. It says so at the top of its body, names the route and the runner, and
+points at the record of why the runner lives there. `daily-triage` is the one
+such skill: it runs only as the daily Orca worker and uses `gh` throughout
+(`docs/adr/0001-move-daily-triage-to-orca.md`). If its runner moves, the new
+route has to be added, not assumed.
+
 ### 4.9 Language
 
 Skill Markdown (`SKILL.md`) is written in **English**, consistent with
