@@ -105,8 +105,9 @@ narrows what that skill may reach and pre-approves nothing; the permission
 prompt is suppressed only by a `permissions.allow` rule in a settings file.
 So a skill can name an MCP tool in `allowed-tools`, pass every review, and still
 stall an unattended session on the prompt for that same tool. Measured on
-2026-09-03: the scheduled `/daily-triage` run completed every GitHub write
-without a prompt and blocked on `mcp__Slack__slack_send_message`.
+2026-09-03: the scheduled `/daily-triage` run (then a cloud Routine) completed
+every GitHub write without a prompt and blocked on
+`mcp__Slack__slack_send_message`.
 
 Consequences for an unattended routine:
 
@@ -360,8 +361,12 @@ Run in order and stop at the first failure.
 
 **The `daily-triage` routine, measured in a cloud session on 2026-09-01:**
 
-Every mechanism the skill depends on was exercised read-only before any
-unattended run. Reproduce by re-running each of these in a cloud session:
+Historical. `daily-triage` no longer runs in a cloud session: it runs once a day
+as an Orca worker and uses `gh` throughout
+(`docs/adr/0001-move-daily-triage-to-orca.md`), so these checks no longer gate
+it. They stay as measurements of the GitHub MCP route, which interactive cloud
+sessions still use. At the time, every mechanism the skill depended on was
+exercised read-only before any unattended run:
 
 - [x] The skill is startable here — it appears in the session's available-skills
       list, while all five skills carrying `disable-model-invocation: true`
