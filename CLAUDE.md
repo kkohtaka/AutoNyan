@@ -678,6 +678,30 @@ master merge → Deploy to Staging
 git tag v1.0.0 → Deploy to Production
 ```
 
+### AI Review
+
+An agent that did not write the change reviews every non-draft pull request
+and posts each finding as a review thread; the commit status `Review result`
+fails while a finding waits for the author. The review is the reusable
+workflow of `kkohtaka/spec-review`, called from a short Review workflow and
+pinned to the commit of a release. `REVIEW.md` at the repository root holds
+what this repository's review looks at, and the agent reads it and this
+document from the base branch, never from the pull request.
+
+- **Answering a finding:** fix it and push, or reply in the thread; a reply
+  that starts with "For the owner:" hands the thread to the owner. The next
+  run settles the threads it can, and the owner settles the rest.
+- **Who is not reviewed:** pull requests from forks (no secrets), Renovate's
+  (they get a successful `Review result` without a review), and a pull
+  request that changes the Review workflow itself, which the owner reads in
+  full.
+- **What it trusts:** the pin. The called workflow builds its tool from the
+  pinned commit and runs the agent with the `CLAUDE_CODE_OAUTH_TOKEN` secret
+  of the `claude-review` environment, read-only. A pull request can change
+  what runs with the token only by changing a workflow file, which the worker
+  GitHub App cannot push. Renovate proposes new releases of the pin and
+  leaves them for the owner instead of merging them itself.
+
 ### Smart Detection Logic
 
 Both the Test workflow (`test.yml`) and the Terraform Plan workflow (`terraform-plan.yml`) skip unnecessary work when a PR only touches code-unrelated files (docs, skills, IDE config), so Renovate dev-dependency bumps and skill/docs edits do not run the full lint/test matrix or Terraform plan.

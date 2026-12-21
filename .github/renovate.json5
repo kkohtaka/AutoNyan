@@ -95,6 +95,14 @@
       commitMessagePrefix: "chore(github-actions):",
       groupName: "GitHub Actions",
     },
+    {
+      matchManagers: ["github-actions"],
+      matchPackageNames: ["kkohtaka/spec-review"],
+      groupName: "spec-review",
+      automerge: false,
+      description:
+        "The AI review runs the tool built from this pin with the review token, so the owner reads each release before the pin moves",
+    },
   ],
   customManagers: [
     {
