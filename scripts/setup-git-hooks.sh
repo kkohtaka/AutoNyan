@@ -10,6 +10,27 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Resolve via git so this works in worktrees, where .git is a file
 HOOKS_DIR="$(git -C "${PROJECT_ROOT}" rev-parse --path-format=absolute --git-path hooks)"
 
+# --git-path hooks follows core.hooksPath, which a developer may point at a
+# hooks directory shared by every repository (often from the global config).
+# This script runs on every `npm install`, so writing there would replace
+# another tool's hook. Only install into a directory this repository owns.
+if git -C "${PROJECT_ROOT}" config --get core.hooksPath >/dev/null; then
+	resolve() { (cd -P "$1" 2>/dev/null && pwd) || printf '%s\n' "$1"; }
+	hooks_real="$(resolve "${HOOKS_DIR}")"
+	owned=false
+	for dir in \
+		"$(git -C "${PROJECT_ROOT}" rev-parse --path-format=absolute --git-common-dir)" \
+		"$(git -C "${PROJECT_ROOT}" rev-parse --path-format=absolute --git-dir)" \
+		"$(git -C "${PROJECT_ROOT}" rev-parse --show-toplevel)"; do
+		dir_real="$(resolve "${dir}")"
+		case "${hooks_real}/" in "${dir_real}/"*) owned=true ;; esac
+	done
+	if [ "${owned}" != true ]; then
+		echo "Skipping AutoNyan Git hooks: core.hooksPath points to ${HOOKS_DIR}, outside this repository, so AutoNyan's pre-push checks are not installed."
+		exit 0
+	fi
+fi
+
 echo "Setting up Git hooks for AutoNyan..."
 
 # Create pre-push hook
