@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
-import { CategoryFolder } from './category-folders';
+import { CategoryFolder, categoryFolderSetHash } from './category-folders';
 import { resolveNamingRule } from './folder-description';
 import {
   folderOrganizationFingerprint,
@@ -11,13 +11,15 @@ import {
 
 type VectorFolder = [id: string, parentId: string, description: string | null];
 
+interface QueryResult {
+  folderId: string;
+  subtree: string[];
+  namingRule: string | null;
+}
+
 interface QueryCase {
   tree: VectorFolder[];
-  results: {
-    folderId: string;
-    subtree: string[];
-    namingRule: string | null;
-  }[];
+  results: QueryResult[];
 }
 
 interface PairCase {
@@ -30,9 +32,22 @@ interface PairCase {
   }[];
 }
 
+interface ReorderCase {
+  base: VectorFolder[];
+  results: QueryResult[];
+  variants: { change: string; tree: VectorFolder[] }[];
+}
+
+interface FolderSetCase {
+  ids: string[];
+  comparisons: { ids: string[]; sameHash: boolean }[];
+}
+
 interface Vectors {
   queries: QueryCase[];
   fingerprintPairs: PairCase[];
+  reorderings: ReorderCase[];
+  folderSets: FolderSetCase[];
 }
 
 const VECTORS_FILE = join('spec', 'vectors', 'category-tree.json');
@@ -71,6 +86,8 @@ describe('category tree against the Lean model', () => {
   it('should load a non-trivial table', () => {
     expect(vectors.queries.length).toBeGreaterThan(100);
     expect(vectors.fingerprintPairs.length).toBeGreaterThan(10);
+    expect(vectors.reorderings.length).toBeGreaterThan(10);
+    expect(vectors.folderSets.length).toBeGreaterThan(10);
   });
 
   describe.each(vectors.queries.map((c, i) => [i, describeTree(c.tree), c]))(
@@ -116,4 +133,51 @@ describe('category tree against the Lean model', () => {
       }
     });
   });
+
+  describe.each(
+    vectors.reorderings.map((c, i) => [i, describeTree(c.base), c])
+  )('reordering case %i: %s', (_index, _label, { base, results, variants }) => {
+    const baseFolders = toCategoryFolders(base);
+
+    it.each(variants.map((v) => [v.change, v.tree]))(
+      'should give the same answers when listed in %s',
+      (change, tree) => {
+        const folders = toCategoryFolders(tree);
+        for (const { folderId, subtree, namingRule } of results) {
+          // Only membership is order independent; the subtree comes back in
+          // the order of the listing.
+          expect({
+            change,
+            folderId,
+            subtree: listCategorySubtree(folders, folderId)
+              .map((f) => f.id)
+              .sort(),
+            namingRule: resolveNamingRule(folders, folderId) ?? null,
+            fingerprint: folderOrganizationFingerprint(folders, folderId),
+          }).toEqual({
+            change,
+            folderId,
+            subtree: [...subtree].sort(),
+            namingRule,
+            fingerprint: folderOrganizationFingerprint(baseFolders, folderId),
+          });
+        }
+      }
+    );
+  });
+
+  describe.each(vectors.folderSets.map((c, i) => [i, c.ids.join(','), c]))(
+    'folder set case %i: [%s]',
+    (_index, _label, { ids, comparisons }) => {
+      it('should give the same set hash exactly when the model does', () => {
+        for (const other of comparisons) {
+          expect({
+            ids: other.ids,
+            same:
+              categoryFolderSetHash(ids) === categoryFolderSetHash(other.ids),
+          }).toEqual({ ids: other.ids, same: other.sameHash });
+        }
+      });
+    }
+  );
 });

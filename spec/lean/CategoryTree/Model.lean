@@ -68,6 +68,17 @@ def normalizeDescription : Option String → Option String
 
 def ownRule (f : Folder) : Option String := normalizeDescription f.description
 
+/-- `RuleOf t x r` says, directly in terms of the tree, that the naming rule of
+`x` is `r`: `x` has a usable description `r` of its own, or it has none and
+inherits its parent's rule. A folder not in the tree (the root included) has
+no rule. Nothing here depends on the order the tree lists its folders in. -/
+inductive RuleOf (t : Tree) : Nat → Option String → Prop
+  | notInTree {x : Nat} : x ∉ ids t → RuleOf t x none
+  | own {x : Nat} {f : Folder} {r : String} :
+      f ∈ t → f.id = x → ownRule f = some r → RuleOf t x (some r)
+  | inherit {x : Nat} {f : Folder} {r : Option String} :
+      f ∈ t → f.id = x → ownRule f = none → RuleOf t f.parent r → RuleOf t x r
+
 def ruleStep (acc : Nat → Option String) (f : Folder) : Nat → Option String :=
   fun k => if k = f.id then (ownRule f).or (acc f.parent) else acc k
 
@@ -92,5 +103,15 @@ structure Fingerprint where
 
 def fingerprint (t : Tree) (x : Nat) : Fingerprint :=
   { rule := effectiveRule t x, children := (childIds t x).mergeSort }
+
+/-! ## The category-folder set fingerprint (`categoryFolderSetHash`)
+
+As with the folder fingerprint, the model keeps the hash input: the IDs in
+sorted order. The implementation joins them with commas before hashing, which
+loses nothing as long as no ID is empty or contains a comma; Drive IDs never
+do. -/
+
+def folderSetKey (folderIds : List Nat) : List Nat :=
+  folderIds.mergeSort
 
 end CategoryTree
