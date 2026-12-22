@@ -3,3 +3,9 @@
 # package-lock.json, would otherwise be reformatted and fail the CI format
 # check).
 docs/
+
+# Written by tools rather than by hand: lake rewrites its manifest in its own
+# format, and the vectors keep one case per line so a model change reads as a
+# diff (prettier would spread each case over dozens of lines).
+spec/lean/lake-manifest.json
+spec/vectors/

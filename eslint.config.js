@@ -179,6 +179,8 @@ module.exports = [
       // The Docusaurus user-docs site is a standalone project with its own
       // toolchain; the root linters must not reach into it.
       'docs/',
+      // Lean build output of spec/lean.
+      '**/.lake/',
     ],
   },
 ];
