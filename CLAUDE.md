@@ -310,6 +310,15 @@ resource "google_cloudfunctions2_function" "my_function" {
 }
 ```
 
+### Specification Vectors Pattern
+
+Some pure shared functions are also specified as a Lean model under `spec/`
+(a pilot, see ADR 0001). The model generates a committed table of cases that a
+Jest suite checks the implementation against. Changing a modeled function
+means regenerating the table (`npm run spec:lean`) in the same change, and
+updating the model first when the intended behavior changed. Which functions
+are modeled, what is proved, and how to run it is in `spec/lean/README.md`.
+
 ### Comment Policy
 
 Comments (in code, Terraform, and CI workflows) follow these project rules:
