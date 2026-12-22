@@ -114,6 +114,46 @@ do. -/
 def folderSetKey (folderIds : List Nat) : List Nat :=
   folderIds.mergeSort
 
+/-! ## Re-evaluation after the tree changes (the sweeper and the classifier)
+
+When the classifier files a document in folder `y`, it stores the fingerprint
+of `y` and the naming rule the document's name was made under (as hashes; the
+model keeps the hash inputs, as above). A later sweep compares the stored
+fingerprint with the folder's current one. -/
+
+/-- What a sweep does with a document filed in a category folder. -/
+inductive SweepAction
+  /-- Nothing changed for its folder; the document is left alone. -/
+  | upToDate
+  /-- Filed before fingerprints were recorded, in a folder with nowhere to move
+  to: the current fingerprint and rule are recorded, nothing else happens. -/
+  | adopt
+  /-- Sent back to the classifier. -/
+  | reevaluate
+  deriving Repr, DecidableEq
+
+/-- The sweep's decision for a document in folder `x` of the current tree `t`,
+given the fingerprint stored with it (`none` when it was filed before
+fingerprints were recorded). -/
+def sweepAction (t : Tree) (x : Nat) (stored : Option Fingerprint) : SweepAction :=
+  match stored with
+  | some s => if s = fingerprint t x then .upToDate else .reevaluate
+  | none => if childIds t x = [] then .adopt else .reevaluate
+
+/-- Whether the classifier renames a re-evaluated document it files in `dest`:
+exactly when the rule there differs from the one its name was made under. A
+document filed before fingerprints were recorded comes without a rule
+(`none`) and is never renamed. -/
+def renameDue (storedRule : Option (Option String)) (t : Tree) (dest : Nat) : Bool :=
+  match storedRule with
+  | some r => decide (r ≠ effectiveRule t dest)
+  | none => false
+
+/-- Whether the sweep of the Uncategorized folder sends a document back to the
+classifier, given the set fingerprint stored when it was last classified. -/
+def uncategorizedDue (stored : Option (List Nat)) (t : Tree) : Bool :=
+  decide (stored ≠ some (folderSetKey (ids t)))
+
 /-! ## Listing the tree from Drive (`listCategoryTree`)
 
 Drive is modeled as the list of folders below the category root, each naming

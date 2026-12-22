@@ -279,9 +279,67 @@ def jsonListing (d : Drive) : String :=
 def jsonListingCase (d : Drive) : String :=
   "{" ++ s!"\"drive\": {jsonDrive d}, \"listing\": {jsonListing d}" ++ "}"
 
+/-! ## Sweeps -/
+
+structure Sweep where
+  change : String
+  before : Tree
+  after : Tree
+
+/-- Changes to one folder `x` of `t`: those of `pairsFor`, plus moving `x` to
+the top level and removing it when it is a leaf. -/
+def sweepsFor (t : Tree) (x : Folder) : List Sweep :=
+  (pairsFor t x).map (fun p => ⟨p.change, t, p.variant⟩) ++
+  [ (if x.parent = root then none
+     else some ⟨"move-to-top", t, t.map fun f => if f.id = x.id then { f with parent := root } else f⟩),
+    (if t.any (·.parent == x.id) then none
+     else some ⟨"remove-leaf", t, t.filter (·.id != x.id)⟩)
+  ].filterMap id
+
+/-- Every shape up to three folders, with rules on alternate folders, starting
+with the first or with the second. -/
+def sweepTrees : List Tree :=
+  (List.range 3).flatMap fun n =>
+    (shapes (n + 1)).flatMap fun ps => [0, 1].map fun r =>
+      build ps ((List.range (n + 1)).map fun k => if (k + r) % 2 = 0 then some s!"rule-{k + 1}" else none)
+
+def sweeps : List Sweep :=
+  sweepTrees.flatMap fun t =>
+    [⟨"unchanged", t, t⟩] ++ ((reorderings t).take 1).map (fun (_, v) => ⟨"reorder", t, v⟩) ++
+      t.flatMap (sweepsFor t)
+
+def jsonAction : SweepAction → String
+  | .upToDate => "upToDate"
+  | .adopt => "adopt"
+  | .reevaluate => "reevaluate"
+
+/-- What a sweep that sees `after` does with a document filed in `x` under
+`before`, fingerprinted or not: `[folderId, fingerprinted, action, renames]`,
+where `renames` lists, for each folder the classifier may file it in, whether
+it renames the document there. A document in a folder that is gone is not
+visited. -/
+def jsonSweepDoc (s : Sweep) (x : Nat) (fingerprinted : Bool) : String :=
+  let stored := if fingerprinted then some (fingerprint s.before x) else none
+  let storedRule := if fingerprinted then some (effectiveRule s.before x) else none
+  let action :=
+    if (ids s.after).contains x then jsonString (jsonAction (sweepAction s.after x stored))
+    else jsonString "notVisited"
+  let renames := if (ids s.after).contains x && sweepAction s.after x stored = .reevaluate then
+      (subtree s.after x).map fun f =>
+        jsonArray [jsonString (folderId f.id), toString (renameDue storedRule s.after f.id)]
+    else []
+  jsonArray [jsonString (folderId x), toString fingerprinted, action, jsonArray renames]
+
+def jsonSweepCase (s : Sweep) : String :=
+  "{" ++ s!"\"change\": {jsonString s.change}, \"before\": {jsonTree s.before}, " ++
+    s!"\"after\": {jsonTree s.after}, " ++
+    s!"\"uncategorizedDue\": {uncategorizedDue (some (folderSetKey (ids s.before))) s.after}, " ++
+    s!"\"docs\": {jsonArray (s.before.flatMap fun f => [true, false].map (jsonSweepDoc s f.id))}" ++ "}"
+
 def render : Except String String := do
   for t in queryTrees ++ pairs.flatMap (fun p => [p.base, p.variant]) ++
-      reorderTrees.flatMap (fun t => (reorderings t).map (·.2)) do
+      reorderTrees.flatMap (fun t => (reorderings t).map (·.2)) ++
+      sweeps.flatMap (fun s => [s.before, s.after]) do
     unless isWellFormed t do
       throw s!"generated tree is not well-formed: {repr t}"
   -- The listing theorems assume a well-formed Drive and promise a well-formed
@@ -302,7 +360,8 @@ def render : Except String String := do
     s!"  \"fingerprintPairs\": {jsonLines ((pairTrees.filter (!·.isEmpty)).map jsonPairCase)},\n" ++
     s!"  \"reorderings\": {jsonLines (reorderTrees.map jsonReorderCase)},\n" ++
     s!"  \"folderSets\": {jsonLines (folderIdLists.map jsonFolderSetCase)},\n" ++
-    s!"  \"listings\": {jsonLines (listingDrives.map jsonListingCase)}\n" ++
+    s!"  \"listings\": {jsonLines (listingDrives.map jsonListingCase)},\n" ++
+    s!"  \"sweeps\": {jsonLines (sweeps.map jsonSweepCase)}\n" ++
     "}\n"
 
 end CategoryTree.Vectors
