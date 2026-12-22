@@ -114,4 +114,56 @@ do. -/
 def folderSetKey (folderIds : List Nat) : List Nat :=
   folderIds.mergeSort
 
+/-! ## Listing the tree from Drive (`listCategoryTree`)
+
+Drive is modeled as the list of folders below the category root, each naming
+its parent. Within one parent, the list order is the order Drive answers in
+(by name); across parents it does not matter, since the listing groups folders
+by parent. -/
+
+structure DriveFolder where
+  id : Nat
+  parent : Nat
+  name : String
+  description : Option String
+  deriving Repr, DecidableEq, Inhabited
+
+abbrev Drive := List DriveFolder
+
+/-- A folder whose name starts with `_` is the user's own; it is skipped
+together with everything below it. -/
+def DriveFolder.ignored (f : DriveFolder) : Bool := f.name.startsWith "_"
+
+/-- Levels of folders below the category root that are listed. -/
+def maxCategoryDepth : Nat := 3
+
+/-- Drive leaves out an empty description, so it never reaches the tree. -/
+def DriveFolder.toFolder (f : DriveFolder) : Folder :=
+  { id := f.id, parent := f.parent,
+    description := if f.description = some "" then none else f.description }
+
+def driveTree (d : Drive) : Tree := d.map DriveFolder.toFolder
+
+def visibleChildren (d : Drive) (p : Nat) : Drive :=
+  d.filter fun f => f.parent == p && !f.ignored
+
+/-- Each folder followed by everything listed below it, at most `n` levels
+down. The implementation fetches the folders level by level to bound the
+number of Drive calls, then arranges them in this order. -/
+def listBelow (d : Drive) : Nat → Nat → Tree
+  | 0, _ => []
+  | n + 1, p => (visibleChildren d p).flatMap fun f => f.toFolder :: listBelow d n f.id
+
+def listCategoryTree (d : Drive) : Tree := listBelow d maxCategoryDepth root
+
+/-- `VisiblePath d p f k`: Drive has folder `f` exactly `k` levels below `p`,
+and neither `f` nor any folder between `p` and `f` has a name starting with
+`_`. -/
+inductive VisiblePath (d : Drive) : Nat → DriveFolder → Nat → Prop
+  | child {p : Nat} {f : DriveFolder} :
+      f ∈ d → f.ignored = false → f.parent = p → VisiblePath d p f 1
+  | down {p : Nat} {g f : DriveFolder} {k : Nat} :
+      g ∈ d → g.ignored = false → g.parent = p → VisiblePath d g.id f k →
+      VisiblePath d p f (k + 1)
+
 end CategoryTree
