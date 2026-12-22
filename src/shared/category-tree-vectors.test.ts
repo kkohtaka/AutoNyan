@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
-import { CategoryFolder, categoryFolderSetHash } from './category-folders';
+import type { drive_v3 } from 'googleapis';
+import {
+  CategoryFolder,
+  categoryFolderSetHash,
+  listCategoryTree,
+} from './category-folders';
 import { resolveNamingRule } from './folder-description';
 import {
   folderOrganizationFingerprint,
@@ -43,11 +48,31 @@ interface FolderSetCase {
   comparisons: { ids: string[]; sameHash: boolean }[];
 }
 
+type VectorDriveFolder = [
+  id: string,
+  parentId: string,
+  name: string,
+  description: string | null,
+];
+
+type VectorListed = [
+  id: string,
+  parentId: string,
+  description: string | null,
+  path: string[],
+];
+
+interface ListingCase {
+  drive: VectorDriveFolder[];
+  listing: VectorListed[];
+}
+
 interface Vectors {
   queries: QueryCase[];
   fingerprintPairs: PairCase[];
   reorderings: ReorderCase[];
   folderSets: FolderSetCase[];
+  listings: ListingCase[];
 }
 
 const VECTORS_FILE = join('spec', 'vectors', 'category-tree.json');
@@ -79,6 +104,39 @@ function toCategoryFolders(tree: VectorFolder[]): CategoryFolder[] {
   }));
 }
 
+// Small pages so that every multi-folder level also goes through pagination.
+const PAGE_SIZE = 2;
+
+// Answers files.list the way Drive does for the queries listCategoryTree
+// makes: the folders whose parent is named in the query, in the order the case
+// lists them, a page at a time.
+function fakeDrive(folders: VectorDriveFolder[]): drive_v3.Drive {
+  const list = async (params: { q: string; pageToken?: string }) => {
+    const parents = [...params.q.matchAll(/'([^']+)' in parents/g)].map(
+      (m) => m[1]
+    );
+    const matching = folders.filter(([, parentId]) =>
+      parents.includes(parentId)
+    );
+    const start = Number(params.pageToken ?? 0);
+    const end = start + PAGE_SIZE;
+    return {
+      data: {
+        files: matching
+          .slice(start, end)
+          .map(([id, parentId, name, description]) => ({
+            id,
+            name,
+            parents: [parentId],
+            ...(description !== null ? { description } : {}),
+          })),
+        nextPageToken: end < matching.length ? String(end) : undefined,
+      },
+    };
+  };
+  return { files: { list } } as unknown as drive_v3.Drive;
+}
+
 const describeTree = (tree: VectorFolder[]): string =>
   tree.map(([id, parentId]) => `${id}<${parentId}`).join(' ') || '(empty)';
 
@@ -88,6 +146,7 @@ describe('category tree against the Lean model', () => {
     expect(vectors.fingerprintPairs.length).toBeGreaterThan(10);
     expect(vectors.reorderings.length).toBeGreaterThan(10);
     expect(vectors.folderSets.length).toBeGreaterThan(10);
+    expect(vectors.listings.length).toBeGreaterThan(10);
   });
 
   describe.each(vectors.queries.map((c, i) => [i, describeTree(c.tree), c]))(
@@ -180,4 +239,19 @@ describe('category tree against the Lean model', () => {
       });
     }
   );
+
+  describe.each(
+    vectors.listings.map((c, i) => [
+      i,
+      c.drive.map(([id, parentId]) => `${id}<${parentId}`).join(' '),
+      c,
+    ])
+  )('listing case %i: %s', (_index, _label, { drive, listing }) => {
+    it('should list the same folders in the same order', async () => {
+      const listed = await listCategoryTree(fakeDrive(drive), 'root');
+      expect(
+        listed.map((f) => [f.id, f.parentId, f.description ?? null, f.path])
+      ).toEqual(listing);
+    });
+  });
 });

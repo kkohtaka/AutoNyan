@@ -214,11 +214,83 @@ def jsonFolderSetCase (a : List Nat) : String :=
 def jsonLines (items : List String) : String :=
   "[\n" ++ ",\n".intercalate (items.map ("    " ++ ·)) ++ "\n  ]"
 
+/-! ## Drive listings -/
+
+/-- Folder `k` is named so that a few names start with `_`, one has `_` inside,
+and descriptions cover missing, empty and set. -/
+def driveFolder (ignoredIds : List Nat) (k p : Nat) : DriveFolder :=
+  { id := k, parent := p,
+    name := if ignoredIds.contains k then s!"_n{k}" else if k % 4 = 3 then s!"n_{k}" else s!"n{k}",
+    description := match k % 3 with
+      | 0 => none
+      | 1 => some ""
+      | _ => some s!"rule-{k}" }
+
+/-- Every shape up to four folders, with no folder ignored, the first one, or
+the last one. -/
+def shapeDrives : List Drive :=
+  (List.range 5).flatMap fun n =>
+    (shapes n).flatMap fun ps =>
+      let base := ps.zipIdx.map fun (p, i) => (i + 1, p)
+      [[], [1], [n]].eraseDups.map fun ign => base.map fun (k, p) => driveFolder ign k p
+
+/-- A chain five levels deep (two are cut by the depth limit), a branching tree
+four levels deep with an ignored folder in the middle, a level wide enough to
+need more than one query, and siblings that Drive returns out of ID order. -/
+def handDrives : List Drive :=
+  let chain := (List.range 5).map fun i => driveFolder [] (i + 1) i
+  let branching :=
+    [(1, 0), (2, 1), (3, 1), (4, 2), (5, 4), (6, 3), (7, 6), (8, 0), (9, 8), (10, 9), (11, 10)]
+      |>.map fun (k, p) => driveFolder [8] k p
+  let wide :=
+    (List.range 30).map (fun i => driveFolder [] (i + 1) 0) ++
+    (List.range 30).map (fun i => driveFolder [] (i + 31) (i + 1)) ++
+    [driveFolder [] 61 31, driveFolder [] 62 60, driveFolder [63] 63 60, driveFolder [] 64 61]
+  let unordered :=
+    [(5, 0), (2, 0), (9, 5), (3, 5), (7, 2), (1, 2)].map fun (k, p) => driveFolder [] k p
+  [chain, branching, wide, unordered]
+
+def listingDrives : List Drive := shapeDrives ++ handDrives
+
+/-- Folder names from the top-level category down to the folder. -/
+def pathOf (d : Drive) (f : DriveFolder) : List String :=
+  (go d.length f.parent).reverse ++ [f.name]
+where
+  go : Nat → Nat → List String
+    | 0, _ => []
+    | fuel + 1, p => match d.find? (·.id == p) with
+      | some g => g.name :: go fuel g.parent
+      | none => []
+
+def jsonDrive (d : Drive) : String :=
+  jsonArray (d.map fun f =>
+    jsonArray [jsonString (folderId f.id), jsonString (folderId f.parent), jsonString f.name,
+      jsonOption f.description])
+
+/-- The listing as `[id, parentId, description, path]`. -/
+def jsonListing (d : Drive) : String :=
+  jsonArray ((listCategoryTree d).map fun f =>
+    let path := match d.find? (·.id == f.id) with
+      | some g => pathOf d g
+      | none => []
+    jsonArray [jsonString (folderId f.id), jsonString (folderId f.parent),
+      jsonOption f.description, jsonArray (path.map jsonString)])
+
+def jsonListingCase (d : Drive) : String :=
+  "{" ++ s!"\"drive\": {jsonDrive d}, \"listing\": {jsonListing d}" ++ "}"
+
 def render : Except String String := do
   for t in queryTrees ++ pairs.flatMap (fun p => [p.base, p.variant]) ++
       reorderTrees.flatMap (fun t => (reorderings t).map (·.2)) do
     unless isWellFormed t do
       throw s!"generated tree is not well-formed: {repr t}"
+  -- The listing theorems assume a well-formed Drive and promise a well-formed
+  -- listing; a generated Drive outside that would test nothing proved.
+  for d in listingDrives do
+    unless isWellFormed (driveTree d) do
+      throw s!"generated drive is not well-formed: {repr d}"
+    unless isWellFormed (listCategoryTree d) do
+      throw s!"listing is not well-formed: {repr d}"
   -- A reordering must be a reordering, or the case asserts nothing.
   for t in reorderTrees do
     for (name, v) in reorderings t do
@@ -229,7 +301,8 @@ def render : Except String String := do
     s!"  \"queries\": {jsonLines (queryTrees.map jsonQueryCase)},\n" ++
     s!"  \"fingerprintPairs\": {jsonLines ((pairTrees.filter (!·.isEmpty)).map jsonPairCase)},\n" ++
     s!"  \"reorderings\": {jsonLines (reorderTrees.map jsonReorderCase)},\n" ++
-    s!"  \"folderSets\": {jsonLines (folderIdLists.map jsonFolderSetCase)}\n" ++
+    s!"  \"folderSets\": {jsonLines (folderIdLists.map jsonFolderSetCase)},\n" ++
+    s!"  \"listings\": {jsonLines (listingDrives.map jsonListingCase)}\n" ++
     "}\n"
 
 end CategoryTree.Vectors
