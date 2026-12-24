@@ -59,6 +59,11 @@ export function namingRuleHash(namingRule: string | undefined): string {
  * classifier (which writes it) and the sweeper (which compares it) must derive
  * it identically.
  *
+ * The scope is intended: only the folder's own effective rule and its direct
+ * subfolders, as a set. A folder added further down, or a description written
+ * on a subfolder, does not re-evaluate the documents filed here, although the
+ * classifier would see it if they were (spec/lean/CategoryTree/Sweep.lean).
+ *
  * @param folders Category tree the folder belongs to
  * @param folderId Folder to fingerprint
  * @returns Hex digest that changes when the effective naming rule changes or a

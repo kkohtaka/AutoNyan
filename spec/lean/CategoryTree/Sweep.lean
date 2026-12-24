@@ -78,12 +78,14 @@ theorem uncategorizedDue_iff (t t' : Tree) :
 The classifier offers a re-evaluated document its folder and everything below
 it (`subtree`), each with its description. The fingerprint covers only the
 folder's rule and its direct subfolders, so some changes to what the classifier
-would see do not trigger a re-evaluation. The examples below are proved, not
-assumed; whether each is intended is the owner's call. -/
+would see do not trigger a re-evaluation. That is the intended specification
+(the owner's decision after run 4): re-evaluation follows the folder's own rule
+and its direct subfolders, as a set, and nothing further down. The examples
+below are proved, so the scope is pinned rather than assumed. -/
 
-/-- A folder added two levels below `x` changes what the classifier would offer
-documents in `x`, but not `x`'s fingerprint, so they are not re-evaluated.
-(Documents in the new folder's parent are.) -/
+/-- Intended: a folder added two levels below `x` does not re-evaluate the
+documents in `x`, although the classifier would offer it to them. (Documents in
+the new folder's parent are re-evaluated.) -/
 theorem deeper_folder_not_noticed :
     ∃ t t' x, WellFormed t ∧ WellFormed t' ∧
       sweepAction t' x (some (fingerprint t x)) = .upToDate ∧ subtree t x ≠ subtree t' x := by
@@ -96,9 +98,9 @@ theorem deeper_folder_not_noticed :
   · rw [← fingerprint_stable_elsewhere t g 1 (by decide) (by decide)]
     exact filed_upToDate _ 1
 
-/-- A description written on a subfolder of `x` changes what the classifier
-would show for that destination, but not `x`'s fingerprint (the subfolder's own
-rule is not `x`'s), so documents in `x` are not re-evaluated. -/
+/-- Intended: a description written on a subfolder of `x` does not re-evaluate
+the documents in `x`, although the classifier would show it for that
+destination. The subfolder's own rule is not `x`'s. -/
 theorem subfolder_description_not_noticed :
     ∃ t t' x, WellFormed t ∧ WellFormed t' ∧
       sweepAction t' x (some (fingerprint t x)) = .upToDate ∧ subtree t x ≠ subtree t' x := by
@@ -109,9 +111,9 @@ theorem subfolder_description_not_noticed :
       simp [fingerprint, effectiveRule, ruleStep, childIds, ownRule, normalizeDescription]
     rw [← this]; exact filed_upToDate _ 1
 
-/-- Likewise for uncategorized documents: a description written on any category
-folder changes what the classifier would see, but not the set fingerprint, so
-they are not sent back. -/
+/-- Intended: a description written on any category folder does not send
+uncategorized documents back, although the classifier would see it. Only the
+set of folder IDs counts. -/
 theorem uncategorized_description_not_noticed :
     ∃ t t', t ≠ t' ∧ uncategorizedDue (some (folderSetKey (ids t))) t' = false :=
   ⟨[⟨1, 0, none⟩], [⟨1, 0, some "rule"⟩], by decide, by simp [uncategorizedDue, ids]⟩

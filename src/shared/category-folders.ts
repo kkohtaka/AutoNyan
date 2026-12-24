@@ -154,8 +154,13 @@ async function listChildFolders(
  * must derive it identically, which is why it lives here rather than in either
  * function.
  *
+ * Only the folder IDs count, by design: renaming a folder or editing its
+ * description does not send uncategorized documents back.
+ *
  * @param folderIds Category folder IDs, in any order
- * @returns Hex digest that depends only on the set, not on ordering
+ * @returns Hex digest that does not depend on ordering. Repeated IDs do count
+ *   (a list with an ID twice differs from it once); callers pass the IDs of one
+ *   tree listing, which has no repeats.
  */
 export function categoryFolderSetHash(folderIds: string[]): string {
   return createHash('sha256')

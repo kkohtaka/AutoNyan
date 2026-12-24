@@ -1,4 +1,4 @@
-import CategoryTree.Model
+import CategoryTree.Levels
 
 /-!
 # Test-vector generator
@@ -349,6 +349,8 @@ def render : Except String String := do
       throw s!"generated drive is not well-formed: {repr d}"
     unless isWellFormed (listCategoryTree d) do
       throw s!"listing is not well-formed: {repr d}"
+    unless listByLevels d = listCategoryTree d do
+      throw s!"level-by-level listing differs from the walk: {repr d}"
   -- A reordering must be a reordering, or the case asserts nothing.
   for t in reorderTrees do
     for (name, v) in reorderings t do
