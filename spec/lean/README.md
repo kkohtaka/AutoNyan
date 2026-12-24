@@ -221,6 +221,12 @@ it.
 The toolchain version is pinned in `lean-toolchain`; [elan](https://github.com/leanprover/elan)
 downloads it on first use.
 
+Regenerating the table is a worker task: Lean is installed on the worker host,
+not in the devcontainer (ADR 0002, follow-up 2). The digest check in CI says
+when a change needs regeneration. Renovate proposes Lean and elan updates
+together, once a quarter and without automerge, because an update can need
+proofs repaired before it merges (follow-up 1).
+
 ```bash
 npm run spec:lean    # check the proofs, regenerate the table and its digests
 npx jest category-tree-vectors sweep-vectors   # the implementation against the table

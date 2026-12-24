@@ -103,8 +103,32 @@
       description:
         "The AI review runs the tool built from this pin with the review token, so the owner reads each release before the pin moves",
     },
+    {
+      matchPackageNames: ["leanprover/lean4", "leanprover/elan"],
+      groupName: "Lean toolchain",
+      addLabels: ["lean"],
+      commitMessagePrefix: "chore(lean):",
+      automerge: false,
+      schedule: ["* * 1 */3 *"],
+      description:
+        "A Lean release can rename or deprecate core lemmas the proofs use, so a worker run may have to repair proofs before merging; quarterly keeps that bounded (docs/adr/0002-lean-pilot-review.md)",
+    },
   ],
   customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^spec/lean/lean-toolchain$/"],
+      matchStrings: ["leanprover/lean4:(?<currentValue>v[0-9.]+)"],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "leanprover/lean4",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      matchStrings: ["ELAN_VERSION:\\s*['\"]?(?<currentValue>v[0-9.]+)['\"]?"],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "leanprover/elan",
+    },
     {
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/.+\\.ya?ml$/"],
