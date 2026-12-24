@@ -27,3 +27,4 @@ there when the two meet.
 ## Index
 
 - [0001 — Move daily triage from a cloud Routine to Orca](0001-move-daily-triage-to-orca.md)
+- [0002 — Lean specification pilot: review and next step](0002-lean-pilot-review.md) (Proposed)

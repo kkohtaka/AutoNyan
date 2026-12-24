@@ -6,6 +6,10 @@ classifier and the re-classification sweeper must agree on, proves a few
 invariants about the model, and generates a table of cases that Jest checks the
 TypeScript implementation against.
 
+The pilot's six runs are done. Its review, and the proposal for what happens
+next, are in [ADR 0002](../../docs/adr/0002-lean-pilot-review.md) (Proposed,
+awaiting the owner's decision).
+
 | TypeScript                                                      | Lean (`CategoryTree/Model.lean`)   |
 | --------------------------------------------------------------- | ---------------------------------- |
 | `listCategorySubtree`                                           | `subtree`                          |
@@ -297,8 +301,10 @@ with a review against the criteria below.
    whole table now runs in CI's existing per-function tests, with digests that
    catch a stale table without Lean. `listByLevels_eq` proves the level-by-level
    fetching equal to the walk.
-6. **Run 6:** review against the criteria and a follow-up ADR that continues,
-   narrows, or stops the pilot.
+6. **Run 6 (done):** the review against the criteria below and a follow-up
+   ADR, [ADR 0002](../../docs/adr/0002-lean-pilot-review.md). It proposes
+   continuing in a narrowed form: keep and maintain this specification, add the
+   `spec-lean` CI job, and model more only on demand.
 
 Draft success criteria: the owner can confirm every theorem statement means
 what they want without reading a proof; the table catches deliberate bugs in the
