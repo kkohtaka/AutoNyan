@@ -6,16 +6,16 @@ classifier and the re-classification sweeper must agree on, proves a few
 invariants about the model, and generates a table of cases that Jest checks the
 TypeScript implementation against.
 
-| TypeScript                                                      | Lean (`CategoryTree/Model.lean`) |
-| --------------------------------------------------------------- | -------------------------------- |
-| `listCategorySubtree`                                           | `subtree`                        |
-| `resolveNamingRule`                                             | `effectiveRule`                  |
-| `folderOrganizationFingerprint`                                 | `fingerprint`                    |
-| `categoryFolderSetHash`                                         | `folderSetKey`                   |
-| `listCategoryTree`                                              | `listCategoryTree`               |
-| the sweeper's choice per filed document (`sweepFiledDocuments`) | `sweepAction`                    |
-| the classifier's rename decision (`reorganizeDocument`)         | `renameDue`                      |
-| the Uncategorized sweep's folder-set comparison                 | `uncategorizedDue`               |
+| TypeScript                                                      | Lean (`CategoryTree/Model.lean`)   |
+| --------------------------------------------------------------- | ---------------------------------- |
+| `listCategorySubtree`                                           | `subtree`                          |
+| `resolveNamingRule`                                             | `effectiveRule`                    |
+| `folderOrganizationFingerprint`                                 | `fingerprint`                      |
+| `categoryFolderSetHash`                                         | `folderSetKey`                     |
+| `listCategoryTree`                                              | `listCategoryTree`, `listByLevels` |
+| the sweeper's choice per filed document (`sweepFiledDocuments`) | `sweepAction`                      |
+| the classifier's rename decision (`reorganizeDocument`)         | `renameDue`                        |
+| the Uncategorized sweep's folder-set comparison                 | `uncategorizedDue`                 |
 
 The first five live in `src/shared`; the last three in the
 re-classification sweeper and the file classifier.
@@ -30,9 +30,12 @@ No Mathlib; the project depends on the Lean core library only.
   in terms of the tree), Drive as `listCategoryTree` sees it, and the
   re-evaluation decisions of the sweeper and the classifier.
 - `CategoryTree/Theorems.lean`, `CategoryTree/Order.lean`,
-  `CategoryTree/Listing.lean` and `CategoryTree/Sweep.lean`: the invariants;
-  the second file is about order independence, the third about the listing
-  from Drive, the fourth about when the sweeper and the classifier agree. Each
+  `CategoryTree/Listing.lean`, `CategoryTree/Levels.lean` and
+  `CategoryTree/Sweep.lean`: the invariants; the second file is about order
+  independence, the third about the listing from Drive, the fourth about how
+  the implementation fetches it, the fifth about when the sweeper and the
+  classifier agree. `Levels.lean` also holds the level-by-level procedure
+  itself (`listByLevels`). Each
   statement has a plain English
   comment right above it; the proofs follow and do not need to be read to know
   what was proved.
@@ -50,7 +53,9 @@ No Mathlib; the project depends on the Lean core library only.
   folders and changes each folder in turn: a subfolder added, one added two
   levels down, a folder added elsewhere, its description set or blanked, its
   parent's description set, moved to the top level, removed when a leaf, and
-  the whole tree relisted in another order.
+  the whole tree relisted in another order. It stops with an error if a
+  generated Drive's level-by-level listing differs from the walk, which the
+  proof rules out.
 - `../vectors/category-tree.json`: the generated table, committed so Jest runs
   without Lean installed. Folders are written as `[id, parentId, description]`.
   Its sections: `queries` (subtree and naming rule per folder),
@@ -65,13 +70,21 @@ No Mathlib; the project depends on the Lean core library only.
   folder the classifier may file it in whether it renames it there). The Jest
   suite serves each Drive through a fake `files.list` that answers two folders
   per page.
-- `src/shared/category-tree-vectors.test.ts`: the Jest suite that reads the
-  table, except `sweeps`.
+- `../vectors/category-tree.sources`: a SHA-256 digest of every Lean source
+  and of the table, written with the table by `npm run spec:lean`
+  (`scripts/spec-lean.sh`). Jest recomputes them, so a model edited without
+  regenerating, a new Lean file, or a table edited by hand fails without Lean
+  installed.
+- `category-tree-vectors.test.ts` in the re-classification sweeper: every
+  section except `sweeps`, run against the `src/shared` functions as the
+  functions import them, plus the digest check.
 - `sweep-vectors.test.ts` in the re-classification sweeper and in the file
   classifier: the `sweeps` section, run against `sweepFiledDocuments` and
-  `reorganizeDocument` with Firestore, Pub/Sub, Drive and Gemini faked. They
-  sit in the function workspaces, so CI runs them today (the `src/shared`
-  suite waits for the `spec-lean` job).
+  `reorganizeDocument` with Firestore, Pub/Sub, Drive and Gemini faked.
+
+All three suites sit in function workspaces, so CI's existing per-function
+test matrix runs them; only checking the proofs and regenerating the table
+needs Lean.
 
 ## What is proved
 
@@ -108,6 +121,11 @@ Drive listing produces.
   each, no cycles), the listing is a well-formed tree. Every theorem above
   that assumes a well-formed tree therefore holds for the trees the classifier
   and the sweeper actually get.
+- `listByLevels_eq`: when Drive's folders form a tree, fetching them level by
+  level (the root's children, then their children, then theirs), grouping by
+  parent and putting each parent before its subtree gives exactly
+  `listCategoryTree`: the same folders in the same order. That is how the
+  implementation builds the list, so the two theorems above hold for it.
 
 The sweep theorems (`Sweep.lean`) speak of a document the classifier filed in
 folder `x` under one tree, seen by a sweep under another:
@@ -124,10 +142,11 @@ folder `x` under one tree, seen by a sweep under another:
 - `classified_not_due`, `uncategorizedDue_iff`: an uncategorized document is
   sent back exactly when the set of category folder IDs changed.
 - `deeper_folder_not_noticed`, `subfolder_description_not_noticed`,
-  `uncategorized_description_not_noticed`: proved examples of changes that
-  alter what the classifier would offer a document (a folder two levels down,
-  a subfolder's description, any folder's description for an uncategorized
-  document) without sending it back. See the findings below.
+  `uncategorized_description_not_noticed`: intended, not re-evaluated. A folder
+  added two levels down, a description written on a subfolder, or, for an
+  uncategorized document, a description written on any folder changes what
+  the classifier would see, and by design does not send the document back
+  (see the intended scope below).
 
 `lake build --wfail` fails on any `sorry`, so a green build means every
 statement is proved.
@@ -140,9 +159,9 @@ statement is proved.
   uses them for. The set fingerprint joins IDs with commas before hashing; that
   loses nothing because Drive IDs are never empty and contain no comma.
 - The set fingerprint counts repeats: a list with an ID twice differs from the
-  list with it once, although the documentation calls it a set. The classifier
-  and the sweeper pass IDs from one tree listing, which has no repeats, so this
-  never matters in practice.
+  list with it once. Its doc comment says so. The classifier and the sweeper
+  pass IDs from one tree listing, which has no repeats, so this never matters
+  in practice.
 - Description normalization follows the implementation: trim whitespace, cap at
   500 characters, trim again. The generated descriptions use ASCII whitespace
   only, where Lean's and JavaScript's notions of whitespace agree.
@@ -151,11 +170,13 @@ statement is proved.
   without cycles: listing it level by level gives such a list, with each
   parent's children in the order Drive returns them.
 - The model states the listing as a walk: each folder, then what lies below it.
-  The implementation reaches the same list another way, fetching one level at a
-  time in queries of at most 25 parents, page by page, and arranging the result
-  afterwards. That this gives the walk's answer is checked by the `listings`
-  section, not proved. The `trashed` and folder-type filters of the query are
-  not modeled either; the fake Drive holds folders only.
+  The implementation fetches one level at a time and arranges the result
+  afterwards; `listByLevels` models that and `listByLevels_eq` proves it equal
+  to the walk. Splitting a level into queries of at most 25 parents and reading
+  each answer page by page are not modeled: every parent's children come back
+  in one query, so grouping by parent undoes the split. The `listings` section
+  checks that part. The `trashed` and folder-type filters of the query are not
+  modeled either; the fake Drive holds folders only.
 - The sweep model covers the decision taken from the stored fields and the
   tree. The sweeper's further checks (the file is gone, was moved or renamed by
   hand, or has no stored text) only ever skip a document and record the
@@ -166,22 +187,29 @@ statement is proved.
   it carries (`renameDue none`). The sweep vectors give such documents a stale
   rule hash to check that it is ignored.
 
-### Findings from run 4
+### Intended scope of re-evaluation
 
-- **The trigger is narrower than what the classifier looks at.** A
-  re-evaluated document is offered its folder and everything below it, each
-  with its description, but the fingerprint covers only the folder's own rule
-  and its direct subfolders. A folder added two levels down, or a description
-  written on a subfolder, changes the classifier's choice without a sweep ever
-  sending the document back. The same holds for the Uncategorized sweep, whose
-  set fingerprint ignores descriptions. The current behavior is
-  pinned by the `add-grandchild` sweeps and the three `_not_noticed` theorems;
-  whether it is intended is the owner's call.
-- **A possible lost update.** The sweeper records the old folder's fingerprint
-  after publishing. If the classifier has already moved the document and
-  stored the new folder's fingerprint by then, the sweeper's write replaces
-  it, and the next sweep re-evaluates the document once more for nothing. This
-  is a timing question outside the model; it is noted here, not fixed.
+A filed document is re-evaluated when its folder's own effective naming rule
+changes, or when the set of its folder's direct subfolders changes; nothing
+else. An uncategorized document is re-evaluated when the set of category folder
+IDs changes; names and descriptions do not count. This is narrower than what
+the classifier looks at once a document is re-evaluated (its folder and
+everything below it, each with its description), and that is the owner's
+decision after run 4, not an oversight: the three `_not_noticed` theorems and
+the `add-grandchild` and `describe-folder` sweeps pin it. Widening it would
+start with the model.
+
+### The sweeper's last write
+
+Run 4 found a lost update: the sweeper records the folder's fingerprint after
+publishing, and if the classifier had already moved the document and stored
+its new folder's fingerprint, that write replaced it and the next sweep
+re-evaluated the document once more. The sweeper now makes that write in a
+transaction, and only while the document is still filed in the folder it
+swept. A document the classifier left in place, or one it failed on, still gets
+the fingerprint, so a document is still republished at most once per change.
+This is a timing property outside the model; a unit test of the sweeper covers
+it.
 
 ## Running it
 
@@ -189,22 +217,22 @@ The toolchain version is pinned in `lean-toolchain`; [elan](https://github.com/l
 downloads it on first use.
 
 ```bash
-npm run spec:lean    # build and check the proofs, then regenerate the table
-npm test --workspace=src/shared -- category-tree-vectors
-npx jest sweep-vectors   # the sweeps section, in the two function workspaces
+npm run spec:lean    # check the proofs, regenerate the table and its digests
+npx jest category-tree-vectors sweep-vectors   # the implementation against the table
 ```
 
 After changing any of the modeled TypeScript functions, update the model if the
 intended behavior changed, run `npm run spec:lean`, and commit the regenerated
-table together with the change. A table that differs from what the model
-generates means one of the two is out of date.
+table and `category-tree.sources` together with the change. A table that
+differs from what the model generates means one of the two is out of date. The
+suites import `src/shared` through its compiled output, so rebuild it
+(`npm run build --workspace=src/shared`) before running them against a change
+there.
 
 ## What the table catches
 
 Deliberate bugs put into the TypeScript functions, kept as evidence for the
-pilot review. Each one fails the Jest suites against the current table. A bug
-in `src/shared` reaches the function suites only after `src/shared` is rebuilt,
-since they import its compiled output.
+pilot review. Each one fails the Jest suites against the current table.
 
 | Bug                                                                         | Failing tests | Section that catches it  |
 | --------------------------------------------------------------------------- | ------------- | ------------------------ |
@@ -234,6 +262,9 @@ since they import its compiled output.
 | Classifier compares with the current folder's rule, not the destination's   | 29            | `sweeps`                 |
 | Classifier renames whenever a rule hash is sent                             | 149           | `sweeps`                 |
 | Classifier records the old folder's fingerprint on a move                   | 543           | `sweeps`                 |
+| Model edited (a comment line) without regenerating the table                | 1             | digests                  |
+| New Lean file without regenerating the table                                | 1             | digests                  |
+| Table edited by hand (one space added)                                      | 1             | digests                  |
 
 No order-dependent bug was tried for the naming rule: the implementation looks
 folders up by ID, so the listing order cannot reach it short of a rewrite.
@@ -251,9 +282,7 @@ with a review against the criteria below.
    planned for run 3, came with it, since the order proofs go through it.
 3. **Run 3 (done):** `listCategoryTree` with the `_` prefix and the depth
    limit: which folders it lists, and that its output is well-formed, which
-   closes the gap between the earlier theorems and real listings. Its
-   level-by-level fetching is checked by the table rather than proved (see the
-   modeling choices).
+   closes the gap between the earlier theorems and real listings.
 4. **Run 4 (done):** the sweeper's decision per filed document and the
    classifier's rename decision, the theorems that they agree (a just-filed
    document is never sent straight back; a document is re-evaluated exactly
@@ -261,11 +290,13 @@ with a review against the criteria below.
    when the rule where it ends up differs), and proved examples of what the
    trigger does not notice. The table is checked against the real sweeper and
    classifier in their own workspaces.
-5. **Run 5:** buffer for the owner's answer on the run 4 findings (if the
-   trigger should widen to the whole subtree, change the model first and let
-   the table drive the TypeScript change), and CI hardening. A candidate if
-   nothing else comes up: prove that fetching level by level gives the walk's
-   answer.
+5. **Run 5 (done):** the owner kept the re-evaluation trigger as it is, and it
+   is now written down as the intended scope here, in the three
+   `_not_noticed` theorems and in the fingerprint doc comments. The sweeper's
+   post-publish fingerprint write no longer overwrites the classifier's. The
+   whole table now runs in CI's existing per-function tests, with digests that
+   catch a stale table without Lean. `listByLevels_eq` proves the level-by-level
+   fetching equal to the walk.
 6. **Run 6:** review against the criteria and a follow-up ADR that continues,
    narrows, or stops the pilot.
 
