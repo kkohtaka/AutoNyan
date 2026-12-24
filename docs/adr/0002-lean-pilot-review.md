@@ -1,6 +1,6 @@
 # 0002 — Lean specification pilot: review and next step
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 
 ## Context
@@ -11,7 +11,7 @@ of cases generated from the model, and Jest suites that check the TypeScript
 implementation against the table, without Mathlib. It ran for 4 weeks or 6
 worker runs, whichever came first, and was to end with a review against the
 success and stop criteria written in `spec/lean/README.md`. This ADR is that
-review and proposes what happens next. The owner decides.
+review and records the owner's decision on what happens next.
 
 ### What the pilot built
 
@@ -113,10 +113,17 @@ The stop criteria:
 
 ## Decision
 
-Proposed: **continue, narrowed.** Keep what was built as a maintained
-specification, finish its CI wiring, and model more only when a change
-reaches the cross-function agreement the model covers or when a concrete risk
-calls for it. Run no further scheduled pilot runs.
+**Continue, narrowed** (the owner's decision on #608, following the review's
+recommendation):
+
+- Keep and maintain the model, the proofs and the generated table as the
+  specification of the covered behavior. A change to that behavior updates the
+  model first.
+- Add the `spec-lean` CI job, so the proofs and the table's match with the
+  model are checked on every pull request.
+- Model more only on demand: when a change reaches the cross-function
+  agreement the model covers, or when a concrete risk calls for it. There are
+  no further scheduled pilot runs.
 
 The reasons:
 
@@ -131,14 +138,14 @@ The reasons:
   maintenance cost of a modeled function only shows when one changes.
   Continuing on demand tests it on real work instead of invented runs.
 
-### Alternatives
+### Options considered
 
 1. **Continue and expand on a schedule.** Plan further runs on new targets
    (below). This gives the most coverage, but on current evidence the targets
    left are mostly correct already. Each run costs proof effort without the
    core-library lemmas, and the Lean surface the owner must read keeps growing.
-2. **Continue, narrowed (proposed).** Keep the model, proofs and table. Add the
-   CI job and toolchain tracking. Model a new area only on demand.
+2. **Continue, narrowed (chosen).** Keep the model, proofs and table. Add the
+   CI job. Model a new area only on demand.
 3. **Stop.** Keep the table and the Jest suites as ordinary regression tests and
    delete `spec/lean/` and the digest check, as ADR 0001 foresaw. This costs the
    least, but the table then becomes a fixed fixture: any intended change to a
@@ -148,7 +155,7 @@ The reasons:
 
 ### What each means for maintenance
 
-| Concern                                  | Expand                              | Narrowed (proposed)                                              | Stop                                      |
+| Concern                                  | Expand                              | Narrowed (chosen)                                                | Stop                                      |
 | ---------------------------------------- | ----------------------------------- | ---------------------------------------------------------------- | ----------------------------------------- |
 | Who regenerates the table                | Worker runs, planned                | Whoever changes covered behavior; a worker run if the owner has no Lean | Nobody; the table is frozen               |
 | Proofs checked in CI                     | Needs the `spec-lean` job           | Needs the `spec-lean` job                                        | Not applicable                            |
@@ -157,14 +164,16 @@ The reasons:
 | What the owner reads                     | New theorem statements every run    | Statements only when covered behavior changes                    | Nothing                                   |
 | Intended change to covered behavior      | Model first, then code              | Model first, then code                                           | Hand-edit or drop table cases             |
 
-Toolchain tracking does not touch a workflow file. It is a Renovate rule for
+The toolchain and regeneration rows for the chosen option are open follow-ups
+(below), not decisions. Toolchain tracking would not touch a workflow file. It is a Renovate rule for
 `spec/lean/lean-toolchain` and the elan version, with automerge off, because a
 Lean release can rename or deprecate the core lemmas the proofs use (the pilot
 already met deprecations).
 
-### What would be modeled next
+### What to model next, when there is a reason to
 
-If the pilot continues, in order of expected value:
+There is no schedule. When a change or a risk calls for more modeling, the
+candidates are, in order of expected value:
 
 1. **The classifier–sweeper interplay over time.** This means the sequence of
    writes each side makes across a sweep and a classification, and the property
@@ -180,26 +189,36 @@ If the pilot continues, in order of expected value:
 
 ## Consequences
 
-- **If the proposal is accepted:**
-  - The owner adds the `spec-lean` job (text in #607) in their own workflow
-    pull request.
-  - A worker adds the Renovate rule for the Lean toolchain.
-  - `spec/lean/README.md` stops calling the work a pilot plan and becomes the
-    maintenance note for the specification.
-  - A change to covered behavior updates the model first, regenerates the
-    table, and puts any changed theorem statement in front of the owner in the
-    pull request body.
-- **If expansion is chosen instead,** the next run starts with item 1 above.
-- **If stopping is chosen,** a worker removes `spec/lean/`, the digest file and
-  check, and `scripts/spec-lean.sh`. The table and the Jest suites stay as
-  regression tests, and `CLAUDE.md`'s Specification Vectors Pattern is reworded
-  or removed.
-- **Owner decisions this proposal needs:**
-  1. Continue and expand, continue narrowed, or stop.
-  2. Whether and when to add the `spec-lean` job.
-  3. Whether Renovate tracks the Lean toolchain, and at what cadence.
-  4. Whether Lean goes into the devcontainer, so the owner can regenerate the
-     table, or regeneration stays a worker task.
-  5. Confirmation that every theorem statement in `spec/lean/README.md` says
-     what the owner wants. This is the one success criterion that is still
-     open.
+- The owner adds the `spec-lean` job (text in #607) in their own workflow pull
+  request. Until then the proofs are checked only where `npm run spec:lean`
+  runs.
+- `spec/lean/README.md` stops being a pilot plan and becomes the maintenance
+  note for the specification.
+- A change to covered behavior updates the model first, regenerates the table
+  and its digests, and puts any changed theorem statement in front of the owner
+  in the pull request body.
+- New modeling starts from the candidates above only when a change or a risk
+  calls for it.
+
+## Open follow-ups
+
+The owner has not decided these yet. Each carries the review's recommendation.
+
+1. **Renovate tracking of the Lean toolchain.** Recommended: yes. Track
+   `spec/lean/lean-toolchain` and the pinned elan version with a custom
+   Renovate manager, with automerge off and a quarterly schedule. A Lean
+   release can rename or deprecate core lemmas the proofs use, so each update
+   may need a worker run to repair proofs. Quarterly keeps that cost bounded,
+   and the pin means nothing breaks while an update waits. This is a
+   `renovate.json5` change, not a workflow change, so a worker can make it.
+2. **Lean in the devcontainer, or regeneration as a worker task.** Recommended:
+   keep regeneration a worker task for now. The covered behavior changes
+   rarely. The toolchain is a large download for every devcontainer build. Once
+   the `spec-lean` job runs, CI tells the owner when a change needs
+   regeneration, and the digest check already does so today. Revisit if the
+   owner starts changing covered behavior by hand.
+3. **The owner confirming each theorem statement.** Recommended: confirm once,
+   in one sitting, against the "What is proved" list in `spec/lean/README.md`
+   (about 25 short statements), for example on a checklist issue a worker
+   opens. After that, confirm only the statements a pull request changes. This
+   is the one success criterion the review left open.
