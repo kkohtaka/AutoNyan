@@ -65,11 +65,31 @@ describe('sweepFiledDocuments', () => {
   let mockSelect: jest.Mock;
   let documentsByFolder: Record<string, StoredDocument[]>;
   let callOrder: string[];
+  // Where each document is filed now, by document ID, when the classifier has
+  // moved it since the sweep queried it.
+  let movedTo: Record<string, string>;
 
   const sweep = (limit = 50, categoryFolders = tree) =>
     sweepFiledDocuments({
       firestore: {
         collection: jest.fn().mockReturnValue({ where: mockWhere }),
+        runTransaction: async (
+          update: (transaction: object) => Promise<void>
+        ) =>
+          update({
+            getAll: async (ref: { categoryFolderId: () => string }) => [
+              {
+                get: (field: string) =>
+                  field === 'categoryFolderId'
+                    ? ref.categoryFolderId()
+                    : undefined,
+              },
+            ],
+            update: (
+              ref: { update: (fields: object) => void },
+              fields: object
+            ) => ref.update(fields),
+          }),
       } as unknown as Firestore,
       topic: { publishMessage: mockPublishMessage } as unknown as Topic,
       auth: {} as DriveAuth,
@@ -86,6 +106,7 @@ describe('sweepFiledDocuments', () => {
 
     callOrder = [];
     documentsByFolder = {};
+    movedTo = {};
 
     mockPublishMessage = jest.fn().mockImplementation(() => {
       callOrder.push('publish');
@@ -108,6 +129,8 @@ describe('sweepFiledDocuments', () => {
               ref: {
                 update: mockUpdate,
                 get: jest.fn().mockResolvedValue({ data: () => data }),
+                categoryFolderId: () =>
+                  movedTo[`${folderId}-doc-${index}`] ?? folderId,
               },
             })),
           }),
@@ -191,6 +214,20 @@ describe('sweepFiledDocuments', () => {
     expect(mockUpdate).toHaveBeenNthCalledWith(2, {
       organizationFingerprint: currentFingerprint,
     });
+  });
+
+  it('should keep the fingerprint the classifier stored when it has already moved the document', async () => {
+    documentsByFolder['folder-invoices'] = [filed()];
+    mockPublishMessage.mockImplementation(async () => {
+      callOrder.push('publish');
+      movedTo['folder-invoices-doc-0'] = 'folder-elsewhere';
+      return 'message-id';
+    });
+
+    const result = await sweep();
+
+    expect(callOrder).toEqual(['update:reorganization', 'publish']);
+    expect(result).toEqual({ candidates: 1, republished: 1, skipped: 0 });
   });
 
   it('should republish nothing and write nothing while the folder is unchanged', async () => {
