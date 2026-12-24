@@ -124,6 +124,7 @@ describe('sweep decisions against the Lean model', () => {
                     id: d.id,
                     data: () => d.data,
                     ref: {
+                      categoryFolderId: () => d.folderId,
                       update: d.update,
                       get: async () => ({ data: () => d.data }),
                     },
@@ -137,6 +138,23 @@ describe('sweep decisions against the Lean model', () => {
       await sweepFiledDocuments({
         firestore: {
           collection: () => ({ where }),
+          runTransaction: async (
+            update: (transaction: object) => Promise<void>
+          ) =>
+            update({
+              getAll: async (ref: { categoryFolderId: () => string }) => [
+                {
+                  get: (field: string) =>
+                    field === 'categoryFolderId'
+                      ? ref.categoryFolderId()
+                      : undefined,
+                },
+              ],
+              update: (
+                ref: { update: (fields: object) => void },
+                fields: object
+              ) => ref.update(fields),
+            }),
         } as unknown as Firestore,
         topic: { publishMessage } as unknown as Topic,
         auth: {} as DriveAuth,

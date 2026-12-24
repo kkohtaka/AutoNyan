@@ -212,8 +212,19 @@ export async function sweepFiledDocuments(
       });
 
       // Written after publishing, like the folder-set hash, so a document is
-      // republished at most once per change even if the classifier fails.
-      await doc.ref.update({ organizationFingerprint: fingerprint });
+      // republished at most once per change even if the classifier fails. By
+      // now the classifier may already have moved the document and stored its
+      // new folder's fingerprint; overwriting that with this folder's would
+      // re-evaluate it once more for nothing, so the write is kept to a
+      // document still filed here.
+      await firestore.runTransaction(async (transaction) => {
+        const [current] = await transaction.getAll(doc.ref, {
+          fieldMask: ['categoryFolderId'],
+        });
+        if (current.get('categoryFolderId') === folder.id) {
+          transaction.update(doc.ref, { organizationFingerprint: fingerprint });
+        }
+      });
 
       republished++;
 
