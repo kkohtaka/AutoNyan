@@ -19,7 +19,7 @@
     "test:e2e:check-auth": "tsx tests/e2e/scripts/check-auth.ts",
     "test:e2e:check-drive": "tsx tests/e2e/scripts/test-drive-access.ts",
     "test:e2e:cleanup": "tsx tests/e2e/scripts/cleanup-orphaned-resources.ts",
-    "spec:lean": "cd spec/lean && lake build --wfail && lake exe vectors > ../vectors/category-tree.json",
+    "spec:lean": "bash scripts/spec-lean.sh",
     "lint": "npm run lint:ts && npm run lint:yaml && npm run lint:json && npm run lint:terraform && npm run lint:sh",
     "lint:ts": "npm run lint --workspaces",
     "lint:yaml": "yamllint .github/ -c .yamllint.yml",

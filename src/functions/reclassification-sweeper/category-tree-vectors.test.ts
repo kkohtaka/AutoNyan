@@ -1,16 +1,15 @@
-import { existsSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { createHash } from 'crypto';
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { dirname, join, relative } from 'path';
 import type { drive_v3 } from 'googleapis';
 import {
   CategoryFolder,
   categoryFolderSetHash,
-  listCategoryTree,
-} from './category-folders';
-import { resolveNamingRule } from './folder-description';
-import {
   folderOrganizationFingerprint,
   listCategorySubtree,
-} from './folder-organization';
+  listCategoryTree,
+  resolveNamingRule,
+} from 'autonyan-shared';
 
 // The table is generated from the Lean model in spec/lean; see its README.
 
@@ -77,7 +76,6 @@ interface Vectors {
 
 const VECTORS_FILE = join('spec', 'vectors', 'category-tree.json');
 
-// Searched upward because the build copies this directory into each function.
 function findVectors(): string {
   for (let dir = __dirname; ; dir = dirname(dir)) {
     const candidate = join(dir, VECTORS_FILE);
@@ -90,7 +88,8 @@ function findVectors(): string {
   }
 }
 
-const vectors = JSON.parse(readFileSync(findVectors(), 'utf8')) as Vectors;
+const vectorsPath = findVectors();
+const vectors = JSON.parse(readFileSync(vectorsPath, 'utf8')) as Vectors;
 
 // Drive omits an empty description, so a missing one is left out rather than
 // set to undefined. Name and path are not read by the functions under test.
@@ -253,5 +252,57 @@ describe('category tree against the Lean model', () => {
         listed.map((f) => [f.id, f.parentId, f.description ?? null, f.path])
       ).toEqual(listing);
     });
+  });
+});
+
+// npm run spec:lean records a digest of every Lean source and of the table it
+// generated. A mismatch means the model changed without regenerating the
+// table, or the table was edited by hand; neither needs Lean to detect.
+describe('generated table', () => {
+  const specDir = dirname(dirname(vectorsPath));
+  const sha256 = (path: string): string =>
+    createHash('sha256').update(readFileSync(path)).digest('hex');
+
+  const stamped = readFileSync(
+    join(specDir, 'vectors', 'category-tree.sources'),
+    'utf8'
+  )
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const [digest, path] = line.split(/\s+/);
+      return { path, digest };
+    });
+
+  const leanSources = (
+    readdirSync(join(specDir, 'lean'), {
+      recursive: true,
+      withFileTypes: true,
+    }) as { name: string; parentPath: string; isFile(): boolean }[]
+  )
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        !relative(specDir, entry.parentPath).split('/').includes('.lake') &&
+        (entry.name.endsWith('.lean') ||
+          entry.name === 'lean-toolchain' ||
+          entry.name === 'lakefile.toml')
+    )
+    .map((entry) => relative(specDir, join(entry.parentPath, entry.name)))
+    .sort();
+
+  it('should be stamped with every Lean source', () => {
+    expect(
+      stamped
+        .map(({ path }) => path)
+        .filter((p) => p !== 'vectors/category-tree.json')
+        .sort()
+    ).toEqual(leanSources);
+  });
+
+  it('should match the sources and the table it was generated with', () => {
+    expect(
+      stamped.map(({ path }) => ({ path, digest: sha256(join(specDir, path)) }))
+    ).toEqual(stamped);
   });
 });
