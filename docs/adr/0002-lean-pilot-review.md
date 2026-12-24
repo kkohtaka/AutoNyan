@@ -200,9 +200,10 @@ candidates are, in order of expected value:
 - New modeling starts from the candidates above only when a change or a risk
   calls for it.
 
-## Open follow-ups
+## Follow-ups
 
-The owner has not decided these yet. Each carries the review's recommendation.
+These were left open when this ADR was accepted, each with the review's
+recommendation. Their status is recorded below each one.
 
 1. **Renovate tracking of the Lean toolchain.** Recommended: yes. Track
    `spec/lean/lean-toolchain` and the pinned elan version with a custom
@@ -211,14 +212,27 @@ The owner has not decided these yet. Each carries the review's recommendation.
    may need a worker run to repair proofs. Quarterly keeps that cost bounded,
    and the pin means nothing breaks while an update waits. This is a
    `renovate.json5` change, not a workflow change, so a worker can make it.
+
+   **Status (2026-12-24): decided as recommended.** Renovate tracks
+   `spec/lean/lean-toolchain` and an `ELAN_VERSION:` pin in a workflow file,
+   grouped into one "Lean toolchain" pull request, with automerge off and a
+   quarterly schedule. No workflow pins elan yet, so that half takes effect
+   once the `spec-lean` job is added with its elan version written that way.
 2. **Lean in the devcontainer, or regeneration as a worker task.** Recommended:
    keep regeneration a worker task for now. The covered behavior changes
    rarely. The toolchain is a large download for every devcontainer build. Once
    the `spec-lean` job runs, CI tells the owner when a change needs
    regeneration, and the digest check already does so today. Revisit if the
    owner starts changing covered behavior by hand.
+
+   **Status (2026-12-24): decided as recommended.** Regeneration stays a worker
+   task, and Lean is not added to the devcontainer.
 3. **The owner confirming each theorem statement.** Recommended: confirm once,
    in one sitting, against the "What is proved" list in `spec/lean/README.md`
    (about 25 short statements), for example on a checklist issue a worker
    opens. After that, confirm only the statements a pull request changes. This
    is the one success criterion the review left open.
+
+   **Status (2026-12-24): in progress** on
+   [issue #609](https://github.com/kkohtaka/AutoNyan/issues/609), a checklist
+   of every theorem statement.
