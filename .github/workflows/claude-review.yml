@@ -1,0 +1,55 @@
+---
+name: Review
+
+# The AI review of kkohtaka/spec-review, as REVIEW.md asks. Why it is shaped
+# this way, and what it trusts: CLAUDE.md, "AI Review". The pin below is part
+# of what runs with the review token; Renovate leaves new releases to the
+# owner.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  # An answer in a thread of the review, without a push, gets a run of its own.
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+# A newer run for the same pull request cancels the older one, so that a
+# result is never written for a head that has moved on. A comment that does
+# not count gets a group of its own, so that its run cancels nothing.
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'pull_request' ||
+    (github.event.comment.in_reply_to_id &&
+    (github.event.comment.user.login == github.event.pull_request.user.login ||
+    github.event.comment.user.login == github.repository_owner))) &&
+    format('claude-review-{0}', github.event.pull_request.number) ||
+    format('claude-review-ignored-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review
+    uses: kkohtaka/spec-review/.github/workflows/review.yaml@22068ae61365c8e96656dce49e70901e00e06563 # v0.2.0
+    # The union of what the called jobs need; each narrows its own token.
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+      checks: read
+      actions: read
+    with:
+      review-drafts: false
+      # kkohtaka-ccbot[bot] opens the worker pull requests and answers the
+      # threads. Other bots stay refused.
+      allowed-bots: kkohtaka-ccbot
+      checks: '["test","terraform/plan/staging"]'
+      # kohtaka-bot[bot] is Renovate. Its pull requests get the status without
+      # a review, as Dependabot's do in the called workflow.
+      not-reviewed: >-
+        ${{ github.event.pull_request.user.login == 'kohtaka-bot[bot]' &&
+        'Not reviewed: a Renovate pull request' || '' }}
+    secrets:
+      # Passed by name; nothing else is passed.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
