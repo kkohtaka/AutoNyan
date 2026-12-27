@@ -153,3 +153,21 @@ jobs:
           else
             echo "ℹ️  No lock file found (already unlocked)"
           fi
+
+  # Do not replace this with a workflow_run trigger in e2e-test.yml: it never
+  # fires for a deploy dispatched with GITHUB_TOKEN (tests/e2e/README.md).
+  trigger-e2e:
+    needs: deploy
+    if: github.event_name == 'workflow_dispatch' && inputs.environment == 'staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch core E2E tests
+        run: |
+          gh api --method POST \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/e2e-test.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" -f 'inputs[matrix]=core'
+        env:
+          GH_TOKEN: ${{ github.token }}
