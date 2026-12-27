@@ -426,10 +426,12 @@ gh run list -R kkohtaka/AutoNyan --workflow deploy.yml --branch master \
 ```
 
 From the second list take the newest run whose title says staging; production
-runs come from tags. Also read the post-deploy E2E run
-(`gh run list --workflow e2e-test.yml --event workflow_run --limit 1`); if it is
-older than that staging deploy, report that no post-deploy E2E ran for it rather
-than reporting the old run's result. Report a
+runs come from tags. Also read the post-deploy E2E run: Deploy dispatches it
+with the core matrix, so take the newest run titled
+`E2E Tests - staging (core)` from
+`gh run list -R kkohtaka/AutoNyan --workflow e2e-test.yml --event workflow_dispatch --limit 10 --json displayTitle,status,conclusion,createdAt,url`.
+If it is older than that staging deploy, report that no post-deploy E2E ran for
+it rather than reporting the old run's result. Report a
 failed or cancelled run with its link and, through `debug-ci`, the failing job
 and step. A run still in progress is reported as such, not as a failure. E2E and
 deploy logs come from the live project and can carry the maintainer's private
