@@ -1,7 +1,7 @@
 ---
 name: E2E Tests
 
-run-name: E2E Tests - staging
+run-name: E2E Tests - staging (${{ inputs.matrix || 'full' }})
 
 on:
   workflow_dispatch:
@@ -11,14 +11,17 @@ on:
         required: false
         type: boolean
         default: false
+      matrix:
+        description: 'Fixture matrix: full (all formats) or core (PDF only, used after a staging deploy)'
+        required: false
+        type: choice
+        options:
+          - full
+          - core
+        default: full
   schedule:
     # Run E2E tests daily at 2 AM UTC
     - cron: '0 2 * * *'
-  workflow_run:
-    workflows: ['Deploy']
-    types:
-      - completed
-    branches: [master]
 
 permissions:
   contents: read
@@ -27,17 +30,16 @@ permissions:
 jobs:
   e2e-test:
     runs-on: ubuntu-latest
-    # Post-deploy verification (workflow_run) runs only the core fixture
-    # matrix so it stays within 45 minutes; nightly/manual runs the full
-    # format matrix (all happy paths + the permanent-failure case) and needs
-    # the extra headroom.
-    timeout-minutes: ${{ github.event_name == 'workflow_run' && 45 || 90 }}
+    # Deploy dispatches this with matrix=core after a successful staging
+    # deploy, so the check stays within 45 minutes. A scheduled run has no
+    # inputs and falls through to the full matrix, which needs the headroom.
+    timeout-minutes: ${{ inputs.matrix == 'core' && 45 || 90 }}
     environment:
       name: staging
     env:
       NODE_OPTIONS: --max-old-space-size=4096
       ENVIRONMENT: staging
-      E2E_FORMAT_MATRIX: ${{ github.event_name == 'workflow_run' && 'core' || 'full' }}
+      E2E_FORMAT_MATRIX: ${{ inputs.matrix == 'core' && 'core' || 'full' }}
 
     steps:
       - name: Checkout code

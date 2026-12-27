@@ -140,7 +140,8 @@ formats the pipeline supports. `E2E_FORMAT_MATRIX` selects which cases run:
 
 - **`core`** (default): PDF happy path only. This is the case that exercises
   the Vision async-batch code path (where the #364 production bugs lived) at
-  the lowest wall-clock cost, and is what the post-deploy CI trigger runs.
+  the lowest wall-clock cost, and is what the run after each staging deploy
+  uses.
 - **`full`**: all happy paths (PDF, plain text, TIFF image) plus the
   permanent-failure case (HTML content stored as `application/pdf`, which
   Vision rejects with `INVALID_ARGUMENT`). Nightly and manually triggered CI
@@ -265,16 +266,30 @@ E2E tests run automatically in GitHub Actions:
 ### Manual Trigger
 
 ```bash
-gh workflow run e2e-test.yml
+gh workflow run e2e-test.yml                 # full matrix
+gh workflow run e2e-test.yml -f matrix=core  # core matrix, 45-minute limit
 ```
 
 ### Scheduled Runs
 
-Tests run daily at 2 AM UTC via cron schedule.
+Tests run daily at 2 AM UTC via cron schedule, with the full matrix.
 
 ### After Deployment
 
-Optionally triggered after successful staging deployment.
+Every successful staging deploy ends with a job that dispatches
+`e2e-test.yml` with `matrix=core`, so the core case runs once per deploy within
+a 45-minute limit. Production deploys and failed deploys dispatch nothing. The
+run is titled `E2E Tests - staging (core)`; nightly and manual full runs are
+titled `... (full)`.
+
+The dispatch is explicit because the staging deploy is itself dispatched by
+the Terraform Plan workflow with `GITHUB_TOKEN`, and GitHub does not start
+other workflows from events that token causes, `workflow_dispatch` excepted.
+A `workflow_run` trigger on Deploy therefore never fires for these deploys.
+
+Runs are not serialized: a deploy that lands while an earlier deploy's E2E is
+still running starts its own run, and each run works in its own
+timestamped folder and files, so they do not touch each other's fixtures.
 
 ## Cost Considerations
 
