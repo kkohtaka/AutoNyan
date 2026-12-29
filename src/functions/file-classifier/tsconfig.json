@@ -13,13 +13,7 @@
     "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "types": ["node", "jest"]
   },
-  "include": [
-    "index.ts",
-    "index.test.ts",
-    "drive-operations.ts",
-    "classification.ts",
-    "firestore-operations.ts"
-  ],
+  "include": ["*.ts"],
   "exclude": [],
   "references": [
     {

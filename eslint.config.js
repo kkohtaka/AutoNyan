@@ -3,23 +3,6 @@ const tsPlugin = require('@typescript-eslint/eslint-plugin');
 const tsParser = require('@typescript-eslint/parser');
 const jsoncPlugin = require('eslint-plugin-jsonc');
 const prettierConfig = require('eslint-config-prettier');
-const path = require('path');
-const fs = require('fs');
-
-// Detect workspace context and determine appropriate tsconfig
-function getTsConfigPath() {
-  const cwd = process.cwd();
-
-  // Check if we're in shared workspace (has tsconfig.eslint.json)
-  const eslintTsConfig = path.join(cwd, 'tsconfig.eslint.json');
-  if (fs.existsSync(eslintTsConfig)) {
-    return './tsconfig.eslint.json';
-  }
-
-  // Default to standard tsconfig
-  return './tsconfig.json';
-}
-
 module.exports = [
   js.configs.recommended,
   ...jsoncPlugin.configs['flat/recommended-with-jsonc'],
@@ -65,7 +48,7 @@ module.exports = [
       parserOptions: {
         ecmaVersion: 2020,
         sourceType: 'module',
-        project: getTsConfigPath(),
+        project: './tsconfig.json',
       },
       globals: {
         console: 'readonly',
@@ -175,7 +158,7 @@ module.exports = [
       'npm-debug.log*',
       // Compiled JavaScript output — only the .ts source is linted.
       'index.js',
-      'index.test.js',
+      '**/*.test.js',
       // The Docusaurus user-docs site is a standalone project with its own
       // toolchain; the root linters must not reach into it.
       'docs/',

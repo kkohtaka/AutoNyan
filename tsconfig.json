@@ -18,10 +18,25 @@
       "path": "./src/shared"
     },
     {
+      "path": "./src/functions/calendar-registrar"
+    },
+    {
       "path": "./src/functions/doc-processor"
     },
     {
       "path": "./src/functions/drive-scanner"
+    },
+    {
+      "path": "./src/functions/file-classifier"
+    },
+    {
+      "path": "./src/functions/notification-dispatcher"
+    },
+    {
+      "path": "./src/functions/reclassification-sweeper"
+    },
+    {
+      "path": "./src/functions/reorganization-reporter"
     },
     {
       "path": "./src/functions/text-firebase-writer"
