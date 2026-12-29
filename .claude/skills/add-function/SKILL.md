@@ -86,10 +86,12 @@ Read a representative existing workspace's files, then create
 - `index.test.ts` — at least one success-path and one error-path test, with all
   GCP services mocked, following the existing test pattern.
 - `package.json` — same scripts as the sibling workspace, with the
-  `--testPathPatterns` / coverage globs retargeted to `<name>`. Keep the `test`
+  `--testPathPatterns` / coverage globs retargeted to `<name>`; the scripts of
+  every workspace differ only in that name. Keep the `test`
   script pointing at the root `jest.config.js` (do **not** add a per-workspace
   jest config — the repo does not use one).
-- `tsconfig.json` — copied from the sibling workspace.
+- `tsconfig.json` — copied unchanged from the sibling workspace; all function
+  workspaces share one identical file.
 
 The root `package.json` discovers workspaces via the `src/functions/*` glob, so
 no root edit is needed.

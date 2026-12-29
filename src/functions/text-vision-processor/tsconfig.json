@@ -13,6 +13,11 @@
     "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "types": ["node", "jest"]
   },
-  "include": ["index.ts", "index.test.ts"],
-  "exclude": []
+  "include": ["*.ts"],
+  "exclude": [],
+  "references": [
+    {
+      "path": "../../shared"
+    }
+  ]
 }

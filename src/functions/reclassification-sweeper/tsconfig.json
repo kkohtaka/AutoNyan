@@ -13,12 +13,7 @@
     "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "types": ["node", "jest"]
   },
-  "include": [
-    "index.ts",
-    "index.test.ts",
-    "drive-operations.ts",
-    "reorganization.ts"
-  ],
+  "include": ["*.ts"],
   "exclude": [],
   "references": [
     {
