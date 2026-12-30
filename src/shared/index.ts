@@ -7,3 +7,4 @@ export * from './category-folders';
 export * from './folder-description';
 export * from './folder-organization';
 export * from './drive-auth';
+export * from './stage-failure';

@@ -3,13 +3,11 @@ import { CloudEvent } from '@google-cloud/functions-framework';
 import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
-  createErrorResponse,
   getProjectId,
-  isPermanentError,
+  handleStageFailure,
   logger,
   parsePubSubEvent,
   PermanentError,
-  publishFailureNotification,
   validateRequiredFields,
   withEventContext,
 } from 'autonyan-shared';
@@ -311,41 +309,31 @@ const calendarRegistrarHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'calendarRegistrar');
-
-    logger.error('Calendar registration error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'calendar-registrar',
-        errorMessage: errorResponse.error,
-        fileId,
-        fileName,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        fileId: '',
-        fileName: '',
-        calendarId: null,
-        registered: 0,
-        duplicates: 0,
-        dropped: 0,
-        truncated: false,
-        notified: false,
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(`Calendar registration failed: ${errorResponse.error}`, {
-      cause: error,
+    const message = await handleStageFailure(error, {
+      context: 'calendarRegistrar',
+      label: 'Calendar registration',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'calendar-registrar',
+          fileId,
+          fileName,
+        },
+      },
     });
+
+    return {
+      message,
+      fileId: '',
+      fileName: '',
+      calendarId: null,
+      registered: 0,
+      duplicates: 0,
+      dropped: 0,
+      truncated: false,
+      notified: false,
+      skipped: true,
+    };
   }
 };
 

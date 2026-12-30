@@ -3,13 +3,11 @@ import { PubSub } from '@google-cloud/pubsub';
 import { Storage } from '@google-cloud/storage';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
-  createErrorResponse,
   getProjectId,
-  isPermanentError,
+  handleStageFailure,
   logger,
   parseStorageEvent,
   PermanentError,
-  publishFailureNotification,
   withEventContext,
 } from 'autonyan-shared';
 
@@ -351,39 +349,29 @@ const textFirebaseWriterHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'textFirebaseWriter');
-
-    logger.error('Firebase storage error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'text-firebase-writer',
-        errorMessage: errorResponse.error,
-        fileId: originalFileId,
-        fileName: originalFileName,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        firestoreDocId: '',
-        textLength: 0,
-        confidence: 0,
-        pages: 0,
-        originalFileName: '',
-        classificationTriggered: false,
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(`Firebase storage failed: ${errorResponse.error}`, {
-      cause: error,
+    const message = await handleStageFailure(error, {
+      context: 'textFirebaseWriter',
+      label: 'Firebase storage',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'text-firebase-writer',
+          fileId: originalFileId,
+          fileName: originalFileName,
+        },
+      },
     });
+
+    return {
+      message,
+      firestoreDocId: '',
+      textLength: 0,
+      confidence: 0,
+      pages: 0,
+      originalFileName: '',
+      classificationTriggered: false,
+      skipped: true,
+    };
   }
 };
 

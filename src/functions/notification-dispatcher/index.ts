@@ -1,9 +1,9 @@
 import { CloudEvent } from '@google-cloud/functions-framework';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
+  handleStageFailure,
   parsePubSubEvent,
   createDriveAuth,
-  createErrorResponse,
   logger,
   renderSuccessEmail,
   renderFailureEmail,
@@ -393,10 +393,9 @@ const notificationDispatcherHandler = async (
       logger.warn('Unknown notification operation', { operation });
     }
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'notificationDispatcher');
-    logger.error('Notification dispatcher error', { error: errorResponse });
-    throw new Error(`Notification dispatcher failed: ${errorResponse.error}`, {
-      cause: error,
+    return handleStageFailure(error, {
+      context: 'notificationDispatcher',
+      label: 'Notification dispatcher',
     });
   }
 };

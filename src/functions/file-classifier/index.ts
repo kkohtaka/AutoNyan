@@ -5,16 +5,14 @@ import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePubl
 import {
   categoryFolderSetHash,
   createDriveAuth,
-  createErrorResponse,
   folderOrganizationFingerprint,
   formatCategoryPath,
   getProjectId,
-  isPermanentError,
+  handleStageFailure,
   listCategoryTree,
   logger,
   namingRuleHash,
   parsePubSubEvent,
-  publishFailureNotification,
   resolveNamingRule,
   validateRequiredFields,
   withEventContext,
@@ -401,37 +399,27 @@ const fileClassifierHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'fileClassifier');
-
-    logger.error('File classification error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'file-classifier',
-        errorMessage: errorResponse.error,
-        fileId,
-        fileName,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        category: null,
-        confidence: 0,
-        fileId: '',
-        fileName: '',
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(`File classification failed: ${errorResponse.error}`, {
-      cause: error,
+    const message = await handleStageFailure(error, {
+      context: 'fileClassifier',
+      label: 'File classification',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'file-classifier',
+          fileId,
+          fileName,
+        },
+      },
     });
+
+    return {
+      message,
+      category: null,
+      confidence: 0,
+      fileId: '',
+      fileName: '',
+      skipped: true,
+    };
   }
 };
 

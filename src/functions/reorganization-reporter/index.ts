@@ -3,8 +3,8 @@ import { CloudEvent } from '@google-cloud/functions-framework';
 import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
-  createErrorResponse,
   EXTRACTED_TEXTS_COLLECTION,
+  handleStageFailure,
   logger,
   ReorganizationEmailData,
   ReorganizationRecord,
@@ -161,14 +161,11 @@ const reorganizationReporterHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'reorganizationReporter');
-
-    logger.error('Re-organization report error', { error: errorResponse });
-
     // The trigger carries no message body to be malformed, so no failure here
     // is permanent. Every failure is retried.
-    throw new Error(`Re-organization report failed: ${errorResponse.error}`, {
-      cause: error,
+    return handleStageFailure(error, {
+      context: 'reorganizationReporter',
+      label: 'Re-organization report',
     });
   }
 };
