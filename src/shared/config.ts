@@ -62,17 +62,3 @@ export function requireEnvs<N extends string>(
   }
   return values;
 }
-
-/**
- * Deployment environment name (staging or production)
- * @returns ENVIRONMENT
- */
-export function requireEnvironment(): string {
-  const environment = process.env.ENVIRONMENT;
-  if (!environment) {
-    throw new ConfigurationError(
-      'ENVIRONMENT environment variable is required but not set'
-    );
-  }
-  return environment;
-}

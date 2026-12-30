@@ -13,7 +13,7 @@ import {
   withEventContext,
   CALENDAR_EVENTS_COLLECTION,
   getFirestoreDatabaseId,
-  requireEnvironment,
+  requireEnv,
   CalendarEventSummary,
   CalendarNotification,
   CalendarRegistrationRequest,
@@ -187,7 +187,7 @@ const calendarRegistrarHandler = async (
     const projectId = getProjectId();
     const sourceDocument = eventData.objectName
       ? await loadSourceDocument(
-          documentBucketName(projectId),
+          requireEnv('DOCUMENT_STORAGE_BUCKET'),
           eventData.objectName
         )
       : null;
@@ -353,10 +353,6 @@ export function collapseRepeatedEvents(
   }
 
   return [...byKey.values()];
-}
-
-function documentBucketName(projectId: string): string {
-  return `${projectId}-${requireEnvironment()}-document-storage`;
 }
 
 function skippedResult(

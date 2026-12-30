@@ -75,13 +75,13 @@ describe('textVisionProcessor', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.PROJECT_ID = 'test-project';
-    process.env.ENVIRONMENT = 'staging';
+    process.env.VISION_RESULTS_BUCKET = 'test-project-staging-vision-results';
     mockPublishMessage.mockResolvedValue('message-id');
   });
 
   afterEach(() => {
     delete process.env.PROJECT_ID;
-    delete process.env.ENVIRONMENT;
+    delete process.env.VISION_RESULTS_BUCKET;
     delete process.env.NOTIFICATION_TOPIC;
   });
 
@@ -532,25 +532,25 @@ describe('textVisionProcessor', () => {
     );
   });
 
-  it('should retry, not drop, when PROJECT_ID environment variable is missing', async () => {
-    delete process.env.PROJECT_ID;
+  it('should retry when VISION_RESULTS_BUCKET is missing', async () => {
+    delete process.env.VISION_RESULTS_BUCKET;
 
-    const cloudEvent = createCloudEvent({
-      contentType: 'application/pdf',
-    });
-
-    const mockMetadata = {
-      metadata: {
-        originalFileId: 'file123',
-        originalFileName: 'test.pdf',
-        contentHash: 'abc123',
-      },
-    };
-
-    mockStorage.bucket().file().getMetadata.mockResolvedValue([mockMetadata]);
+    const cloudEvent = createCloudEvent({ contentType: 'application/pdf' });
+    mockStorage
+      .bucket()
+      .file()
+      .getMetadata.mockResolvedValue([
+        {
+          metadata: {
+            originalFileId: 'file123',
+            originalFileName: 'test.pdf',
+            contentHash: 'abc123',
+          },
+        },
+      ]);
 
     await expect(textVisionProcessor(cloudEvent.data!)).rejects.toThrow(
-      'PROJECT_ID environment variable is required'
+      'Missing required environment variable: VISION_RESULTS_BUCKET'
     );
   });
 

@@ -3,13 +3,12 @@ import { ImageAnnotatorClient } from '@google-cloud/vision';
 import { PubSub } from '@google-cloud/pubsub';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
-  getProjectId,
   handleStageFailure,
   logger,
   parseStorageEvent,
   PermanentError,
   withEventContext,
-  requireEnvironment,
+  requireEnv,
 } from 'autonyan-shared';
 
 interface Result {
@@ -234,10 +233,7 @@ const textVisionProcessorHandler = async (
     });
 
     // Setup output bucket and path
-    const projectId = getProjectId();
-    const environment = requireEnvironment();
-
-    const outputBucket = `${projectId}-${environment}-vision-results`;
+    const outputBucket = requireEnv('VISION_RESULTS_BUCKET');
     const outputPath = `results/${contentHash}/`;
 
     // Handle text files separately - no need for Vision API

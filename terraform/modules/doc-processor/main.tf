@@ -73,10 +73,10 @@ resource "google_cloudfunctions2_function" "doc_processor" {
     available_memory   = "512M"
     timeout_seconds    = 540
     environment_variables = {
-      PROJECT_ID           = var.project_id
-      ENVIRONMENT          = var.environment
-      NOTIFICATION_TOPIC   = var.notification_topic_name
-      DRIVE_IDENTITY_EMAIL = var.drive_identity_service_account_email
+      PROJECT_ID              = var.project_id
+      DOCUMENT_STORAGE_BUCKET = var.document_storage_bucket_name
+      NOTIFICATION_TOPIC      = var.notification_topic_name
+      DRIVE_IDENTITY_EMAIL    = var.drive_identity_service_account_email
     }
     service_account_email = google_service_account.doc_processor_sa.email
   }
