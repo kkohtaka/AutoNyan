@@ -176,7 +176,15 @@ function parseGeminiResponse(responseText: string | undefined): GeminiResponse {
   if (!responseText) {
     throw new MalformedReplyError('No response from Gemini API');
   }
-  const parsed = extractJsonObject(responseText) as GeminiResponse | undefined;
+  let parsed: GeminiResponse | undefined;
+  try {
+    parsed = extractJsonObject(responseText) as GeminiResponse | undefined;
+  } catch (error) {
+    // A truncated object, or one with a trailing comma, still contains braces.
+    throw new MalformedReplyError(
+      `Invalid JSON in Gemini response: ${(error as Error).message}`
+    );
+  }
   if (!parsed) {
     throw new MalformedReplyError('No JSON object found in Gemini response');
   }
