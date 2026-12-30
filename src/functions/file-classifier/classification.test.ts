@@ -307,6 +307,7 @@ describe('classifyWithGemini', () => {
     it.each([
       ['an empty reply', geminiResponse(undefined)],
       ['a reply with no JSON object', geminiResponse('no json here')],
+      ['invalid JSON', geminiResponse('{"category": "請求書", }')],
       [
         'JSON without the required fields',
         geminiResponse(JSON.stringify({ category: '請求書' })),
@@ -344,6 +345,11 @@ describe('classifyWithGemini', () => {
         'No JSON object found in Gemini response',
       ],
       [
+        'invalid JSON',
+        geminiResponse('{"category": "請求書", }'),
+        'Invalid JSON in Gemini response:',
+      ],
+      [
         'JSON without the required fields',
         geminiResponse(JSON.stringify({ category: '請求書' })),
         'Invalid response structure from Gemini',
@@ -361,7 +367,7 @@ describe('classifyWithGemini', () => {
 
         expect(mockGenerateContent).toHaveBeenCalledTimes(2);
         expect(error).toBeInstanceOf(PermanentError);
-        expect((error as Error).message).toBe(message);
+        expect((error as Error).message).toContain(message);
       }
     );
 
