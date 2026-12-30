@@ -895,6 +895,104 @@ describe('notificationDispatcher', () => {
     });
   });
 
+  describe('delivery to several recipients', () => {
+    const successData = {
+      firestoreDocId: 'doc-abc123',
+      fileId: 'file-123',
+      fileName: 'invoice.pdf',
+      category: '請求書',
+      confidence: 0.95,
+      reasoning: 'Document contains invoice keywords',
+      summary: 'This is a test invoice summary',
+      destinationFolderId: 'dest-folder-id',
+    };
+    const event = () =>
+      buildEvent(successData, { operation: 'success-notification' });
+    const recipientOf = (call: unknown[]) =>
+      decodeRawEmail(
+        (call[0] as { requestBody: { raw: string } }).requestBody.raw
+      )
+        .split('\r\n')
+        .find((l) => l.startsWith('To: '));
+
+    let stdout: jest.SpyInstance;
+
+    beforeEach(() => {
+      mockParsePubSubEvent.mockReturnValue({ data: successData });
+      mockPermissionsList.mockResolvedValue({
+        data: {
+          permissions: ['a', 'b', 'c'].map((n) => ({
+            emailAddress: `${n}@example.com`,
+            role: 'reader',
+            type: 'user',
+          })),
+        },
+      });
+      stdout = jest
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+    });
+
+    afterEach(() => stdout.mockRestore());
+
+    const logged = () =>
+      stdout.mock.calls.map(
+        (c) => JSON.parse(String(c[0])) as Record<string, unknown>
+      );
+
+    it('should continue past a failed recipient and not retry when another received the mail', async () => {
+      mockGmailSend
+        .mockResolvedValueOnce({ data: { id: '1' } })
+        .mockRejectedValueOnce(new Error('Gmail 500'))
+        .mockResolvedValueOnce({ data: { id: '3' } });
+
+      await expect(notificationDispatcher(event())).resolves.toBeUndefined();
+
+      expect(mockGmailSend.mock.calls.map(recipientOf)).toEqual([
+        'To: a@example.com',
+        'To: b@example.com',
+        'To: c@example.com',
+      ]);
+      expect(logged()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            severity: 'WARNING',
+            message: 'Failed to send success notification to 1 of 3 recipients',
+            failedRecipients: [
+              { recipient: 'b@example.com', error: 'Gmail 500' },
+            ],
+          }),
+          expect.objectContaining({
+            message: 'Sent success notification',
+            recipientCount: 2,
+          }),
+        ])
+      );
+    });
+
+    it('should retry when every recipient failed', async () => {
+      mockGmailSend.mockRejectedValue(new Error('Gmail 503'));
+
+      await expect(notificationDispatcher(event())).rejects.toThrow(
+        'Notification dispatcher failed: Gmail 503'
+      );
+
+      expect(mockGmailSend).toHaveBeenCalledTimes(3);
+      expect(logged()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: 'Failed to send success notification to 3 of 3 recipients',
+          }),
+        ])
+      );
+      expect(logged()).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: 'Sent success notification' }),
+        ])
+      );
+    });
+  });
+
   describe('unknown operation', () => {
     it('should treat an event without attributes as an unknown operation', async () => {
       const data = { someField: 'value' };
