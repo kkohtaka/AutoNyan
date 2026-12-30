@@ -19,6 +19,11 @@ import {
   EXTRACTED_TEXTS_COLLECTION,
   getFirestoreDatabaseId,
   requireEnvs,
+  CalendarRegistrationRequest,
+  ClassificationRequest,
+  Operation,
+  pageCoverage,
+  SuccessNotification,
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 import { classifyWithGemini, ClassificationResult } from './classification';
@@ -27,34 +32,6 @@ import { updateDocumentWithClassification } from './firestore-operations';
 import { PageInfo } from './partial-input';
 import { generateFileName, resolveRenamedFileName } from './rename';
 import { reorganizeDocument } from './reorganization';
-
-interface ClassificationEventData extends Record<string, unknown> {
-  firestoreDocId: string;
-  fileId: string;
-  fileName: string;
-  extractedText: string;
-  confidence: number;
-  // Reference date for resolving year-less dates during calendar extraction.
-  modifiedTime?: string;
-  // Source file for calendar extraction, which needs the document's layout.
-  objectName?: string;
-  // Page coverage of extractedText: the writer stores only the opening pages
-  // of a long document, and the prompts say so when the two differ.
-  totalPages?: number;
-  includedPages?: number;
-  // Set by the re-classification sweep, so the notification can tell the
-  // recipient this document was filed once before under Uncategorized.
-  reclassification?: boolean;
-  // Set by the sweep for a document that is already filed, when its folder's
-  // naming rule or subfolders have changed. The remaining fields accompany
-  // it: where the sweep found the file, under which name, in which batch, and
-  // the hash of the rule its current name was generated under.
-  reorganization?: boolean;
-  reorganizationBatchId?: string;
-  currentFolderId?: string;
-  currentFileName?: string;
-  namingRuleHash?: string;
-}
 
 interface Result {
   message: string;
@@ -83,7 +60,7 @@ const fileClassifierHandler = async (
 
     // Parse PubSub event data
     const { data: eventData } =
-      parsePubSubEvent<ClassificationEventData>(cloudEvent);
+      parsePubSubEvent<ClassificationRequest>(cloudEvent);
 
     // Validate required fields
     validateRequiredFields(eventData, [
@@ -133,14 +110,7 @@ const fileClassifierHandler = async (
       categoryFolders.map((folder) => folder.id)
     );
 
-    const pageInfo: PageInfo | undefined =
-      typeof eventData.totalPages === 'number' &&
-      typeof eventData.includedPages === 'number'
-        ? {
-            totalPages: eventData.totalPages,
-            includedPages: eventData.includedPages,
-          }
-        : undefined;
+    const pageInfo: PageInfo | undefined = pageCoverage(eventData);
 
     if (eventData.reorganization === true) {
       validateRequiredFields(eventData, [
@@ -349,10 +319,13 @@ const fileClassifierHandler = async (
       try {
         const renameApplied = fileMoved && renamedFileName !== null;
         const pubsub = new PubSub();
-        const notificationData = {
+        const notificationData: SuccessNotification = {
           firestoreDocId: eventData.firestoreDocId,
           fileId: eventData.fileId,
-          fileName: renameApplied ? renamedFileName : eventData.fileName,
+          fileName:
+            renameApplied && renamedFileName !== null
+              ? renamedFileName
+              : eventData.fileName,
           // Only set when the file was actually renamed; the dispatcher treats
           // its absence as "kept the original name".
           ...(renameApplied ? { originalFileName: eventData.fileName } : {}),
@@ -369,7 +342,7 @@ const fileClassifierHandler = async (
         await pubsub.topic(notificationTopicName).publishMessage({
           json: notificationData,
           attributes: {
-            operation: 'success-notification',
+            operation: Operation.SuccessNotification,
             fileId: eventData.fileId,
           },
         });
@@ -424,7 +397,7 @@ const fileClassifierHandler = async (
 export const fileClassifier = withEventContext(fileClassifierHandler);
 
 async function publishCalendarRegistration(
-  eventData: ClassificationEventData,
+  eventData: ClassificationRequest,
   classification: ClassificationResult,
   categoryFolderId: string
 ): Promise<void> {
@@ -435,20 +408,21 @@ async function publishCalendarRegistration(
 
   try {
     const pubsub = new PubSub();
+    const request: CalendarRegistrationRequest = {
+      firestoreDocId: eventData.firestoreDocId,
+      fileId: eventData.fileId,
+      fileName: eventData.fileName,
+      extractedText: eventData.extractedText,
+      category: classification.categoryName,
+      categoryFolderId,
+      classificationConfidence: classification.confidence,
+      modifiedTime: eventData.modifiedTime,
+      objectName: eventData.objectName,
+    };
     await pubsub.topic(calendarTopicName).publishMessage({
-      json: {
-        firestoreDocId: eventData.firestoreDocId,
-        fileId: eventData.fileId,
-        fileName: eventData.fileName,
-        extractedText: eventData.extractedText,
-        category: classification.categoryName,
-        categoryFolderId,
-        classificationConfidence: classification.confidence,
-        modifiedTime: eventData.modifiedTime,
-        objectName: eventData.objectName,
-      },
+      json: request,
       attributes: {
-        operation: 'calendar-registration',
+        operation: Operation.CalendarRegistration,
         fileId: eventData.fileId,
       },
     });

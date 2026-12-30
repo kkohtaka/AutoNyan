@@ -9,6 +9,9 @@ import {
   namingRuleHash,
   ReorganizationRecord,
   resolveNamingRule,
+  buildClassificationRequest,
+  ExtractedTextDocument,
+  Operation,
 } from 'autonyan-shared';
 import { getFileState } from './drive-operations';
 
@@ -89,7 +92,7 @@ export async function sweepFiledDocuments(
         break;
       }
 
-      const triage = doc.data();
+      const triage: ExtractedTextDocument = doc.data();
 
       if (triage.organizationFingerprint === fingerprint) {
         continue;
@@ -159,7 +162,7 @@ export async function sweepFiledDocuments(
         continue;
       }
 
-      const stored = (await doc.ref.get()).data() ?? {};
+      const stored: ExtractedTextDocument = (await doc.ref.get()).data() ?? {};
       const extractedText = String(stored.extractedText || '');
 
       if (!extractedText) {
@@ -182,19 +185,14 @@ export async function sweepFiledDocuments(
       await doc.ref.update({ reorganization: request, ...adoptedRule });
 
       await topic.publishMessage({
-        json: {
+        json: buildClassificationRequest({
           firestoreDocId: doc.id,
           fileId,
           fileName: originalFileName,
           extractedText,
           confidence: Number(stored.confidence || 0),
-          ...(typeof stored.totalPages === 'number' &&
-          typeof stored.includedPages === 'number'
-            ? {
-                totalPages: stored.totalPages,
-                includedPages: stored.includedPages,
-              }
-            : {}),
+          totalPages: stored.totalPages,
+          includedPages: stored.includedPages,
           reorganization: true,
           reorganizationBatchId: batchId,
           currentFolderId: folder.id,
@@ -204,9 +202,9 @@ export async function sweepFiledDocuments(
           ...(!unfingerprinted && typeof triage.namingRuleHash === 'string'
             ? { namingRuleHash: triage.namingRuleHash }
             : {}),
-        },
+        }),
         attributes: {
-          operation: 'file-reorganization',
+          operation: Operation.FileReorganization,
           fileId,
         },
       });

@@ -1,33 +1,5 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore';
-import { ReorganizationStatus } from 'autonyan-shared';
-
-export interface ClassificationUpdate {
-  // Top-level category name. It stays the top-level name for a document
-  // filed into a subfolder, because calendars are mapped by it.
-  category: string | null;
-  // Folder names from the top-level category down to the destination.
-  categoryPath: string[] | null;
-  categoryFolderId: string | null;
-  // Fingerprint of the category folders that existed for this run. The
-  // re-classification sweep compares it against the current set to decide
-  // whether an uncategorized document is worth another attempt.
-  categoryFolderSetHash: string;
-  // Fingerprint of the destination folder's naming rule and subfolders, and
-  // of the naming rule alone. The sweep re-organizes the document once the
-  // folder's fingerprint has moved on; the rule's own hash tells a changed
-  // rule from a new subfolder, which calls for a move but not a rename. Both
-  // are null for a document filed under Uncategorized.
-  organizationFingerprint: string | null;
-  namingRuleHash: string | null;
-  classificationConfidence: number;
-  classificationReasoning: string;
-  classifiedAt: string;
-  summary: string;
-  originalFileName: string;
-  renamedFileName: string | null;
-  renameConfidence: number | null;
-  renameReasoning: string | null;
-}
+import { ClassificationUpdate, ReorganizationStatus } from 'autonyan-shared';
 
 /**
  * Update Firestore document with classification results

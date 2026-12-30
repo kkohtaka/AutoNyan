@@ -3,6 +3,14 @@
 // instead of being duplicated per handler.
 
 import { formatCategoryPath } from './category-folders';
+import {
+  CalendarEventSummary,
+  CalendarNotification,
+  FailureNotification,
+  ReorganizationNotification,
+  ReorganizedFileSummary,
+  SuccessNotification,
+} from './messages';
 import { getProjectId } from './parameter-parser';
 
 export interface RenderedEmail {
@@ -11,85 +19,12 @@ export interface RenderedEmail {
   html: string;
 }
 
-export interface SuccessEmailData {
-  firestoreDocId: string;
-  fileId: string;
-  // Name the file actually has after processing.
-  fileName: string;
-  // Set only when the file was renamed; its absence means the file kept its
-  // original name.
-  originalFileName?: string;
-  // Top-level category name; the subject line shows it.
-  category: string | null;
-  // Folder names from the top-level category down to the destination, when
-  // the document was filed into a category.
-  categoryPath?: string[];
-  confidence: number;
-  reasoning: string;
-  summary: string;
-  destinationFolderId: string;
-  // Set when the document had already been filed under Uncategorized and was
-  // re-classified after a matching category folder appeared. Such a document
-  // is renamed for the first time at this point, so the mail has to account
-  // for a name the recipient has never seen.
-  reclassified?: boolean;
-}
-
-export interface CalendarEventSummary {
-  // Absent on a payload from before menus were classified, which means event.
-  kind?: 'event' | 'lunch_menu';
-  title: string;
-  // Resolved calendar date, as YYYY-MM-DD.
-  date: string;
-  startTime?: string;
-  endTime?: string;
-  location?: string;
-  confidence: number;
-}
-
-export interface CalendarEmailData {
-  firestoreDocId: string;
-  fileId: string;
-  fileName: string;
-  category: string;
-  registeredEvents: CalendarEventSummary[];
-  // Events extracted below the confidence threshold. Reported rather than
-  // silently discarded, so a missed event is visible to the recipient.
-  droppedEvents: CalendarEventSummary[];
-  // The source text was longer than the extraction limit, so events may be
-  // missing entirely.
-  truncated: boolean;
-}
-
-export interface FailureEmailData {
-  fileId?: string;
-  folderId?: string;
-  fileName?: string;
-  stageName: string;
-  errorMessage: string;
-  // Absent on a message published by a stage that predates the field.
-  eventId?: string;
-}
-
-export interface ReorganizedFileSummary {
-  fileId: string;
-  previousFileName: string;
-  // Name the file has after the re-organization; equal to the previous name
-  // when it was only moved.
-  fileName: string;
-  // Folder names down to the subfolder the file was moved into. Absent when
-  // the file stayed in its folder.
-  movedToPath?: string[];
-}
-
-export interface ReorganizationEmailData {
-  // The folder whose naming rule or subfolders changed.
-  folderId: string;
-  folderPath: string[];
-  items: ReorganizedFileSummary[];
-  // Files of the same batch whose change could not be applied in Drive.
-  failedCount: number;
-}
+// What the calendar mail shows; the notification's routing fields are the
+// dispatcher's.
+export type CalendarEmailData = Omit<
+  CalendarNotification,
+  'categoryFolderId' | 'calendarId'
+>;
 
 // Below this confidence the badge switches to a warning style so recipients
 // know to double-check the classification.
@@ -195,7 +130,7 @@ function renderLayout(contentHtml: string): string {
   );
 }
 
-export function renderSuccessEmail(data: SuccessEmailData): RenderedEmail {
+export function renderSuccessEmail(data: SuccessNotification): RenderedEmail {
   const category = data.category || '未分類';
   const destination =
     Array.isArray(data.categoryPath) && data.categoryPath.length > 1
@@ -257,7 +192,7 @@ Firestore ドキュメント ID: ${data.firestoreDocId}`;
   return { subject, text, html };
 }
 
-export function renderFailureEmail(data: FailureEmailData): RenderedEmail {
+export function renderFailureEmail(data: FailureNotification): RenderedEmail {
   const subject = `${subjectPrefix()} ドキュメント処理失敗: ${data.fileName || data.fileId || data.folderId || ''}`;
 
   const textLines = [
@@ -440,7 +375,7 @@ function formatReorganizedLine(item: ReorganizedFileSummary): string {
 }
 
 export function renderReorganizationEmail(
-  data: ReorganizationEmailData
+  data: ReorganizationNotification
 ): RenderedEmail {
   const folder = formatCategoryPath(data.folderPath);
   const folderUrl = driveFolderUrl(data.folderId);

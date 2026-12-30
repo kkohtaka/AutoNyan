@@ -243,6 +243,17 @@ try {
 }
 ```
 
+### Pipeline Message Pattern
+
+Every message one stage publishes to another is declared once, in the shared
+library, together with its `operation` attribute name. The producer types the
+object it publishes with that interface, and the consumer parses into the same
+one. Neither side declares its own copy. The JSON on the wire is the contract
+between two revisions during a deploy, so a field is never renamed or made
+required after the fact, and no field exists only for a test. The shared library
+holds the type of the stored extracted-text document. Readers see every field
+as optional, because older documents lack newer fields.
+
 ### Testing Pattern
 
 **Test structure:**

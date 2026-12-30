@@ -9,42 +9,15 @@ import {
   renderFailureEmail,
   renderCalendarEmail,
   renderReorganizationEmail,
-  CalendarEmailData,
-  ReorganizationEmailData,
+  ReorganizationNotification,
   RenderedEmail,
   withEventContext,
+  CalendarNotification,
+  FailureNotification,
+  Operation,
+  SuccessNotification,
 } from 'autonyan-shared';
 import { google } from 'googleapis';
-
-interface SuccessNotificationData extends Record<string, unknown> {
-  firestoreDocId: string;
-  fileId: string;
-  fileName: string;
-  originalFileName?: string;
-  category: string | null;
-  categoryPath?: string[];
-  confidence: number;
-  reasoning: string;
-  summary: string;
-  destinationFolderId: string;
-  reclassified?: boolean;
-}
-
-interface CalendarNotificationData extends CalendarEmailData {
-  // Category folder the document was filed into; its collaborators are the
-  // recipients. The calendar's own ACL cannot be read, since acl.list requires
-  // calendar-owner rights that the sharing model does not grant.
-  categoryFolderId: string;
-}
-
-interface FailureNotificationData extends Record<string, unknown> {
-  fileId?: string;
-  folderId?: string;
-  fileName?: string;
-  stageName: string;
-  errorMessage: string;
-  eventId?: string;
-}
 
 interface NotificationMessage extends Record<string, unknown> {
   [key: string]: unknown;
@@ -137,7 +110,7 @@ async function sendEmail(
 }
 
 async function handleSuccessNotification(
-  data: SuccessNotificationData
+  data: SuccessNotification
 ): Promise<void> {
   const saKeyJson = process.env.NOTIFICATION_SA_KEY;
   if (!saKeyJson) {
@@ -206,7 +179,7 @@ async function listFolderRecipients(
 }
 
 async function handleCalendarNotification(
-  data: CalendarNotificationData
+  data: CalendarNotification
 ): Promise<void> {
   const saKeyJson = process.env.NOTIFICATION_SA_KEY;
   if (!saKeyJson) {
@@ -247,7 +220,7 @@ async function handleCalendarNotification(
 }
 
 async function handleReorganizationNotification(
-  data: ReorganizationEmailData
+  data: ReorganizationNotification
 ): Promise<void> {
   const saKeyJson = process.env.NOTIFICATION_SA_KEY;
   if (!saKeyJson) {
@@ -288,7 +261,7 @@ async function handleReorganizationNotification(
 }
 
 async function handleFailureNotification(
-  data: FailureNotificationData
+  data: FailureNotification
 ): Promise<void> {
   const saKeyJson = process.env.NOTIFICATION_SA_KEY;
   if (!saKeyJson) {
@@ -373,21 +346,21 @@ const notificationDispatcherHandler = async (
 
     logger.info('Processing notification operation', { operation });
 
-    if (operation === 'success-notification') {
+    if (operation === Operation.SuccessNotification) {
       await handleSuccessNotification(
-        messageData as unknown as SuccessNotificationData
+        messageData as unknown as SuccessNotification
       );
-    } else if (operation === 'calendar-notification') {
+    } else if (operation === Operation.CalendarNotification) {
       await handleCalendarNotification(
-        messageData as unknown as CalendarNotificationData
+        messageData as unknown as CalendarNotification
       );
-    } else if (operation === 'reorganization-notification') {
+    } else if (operation === Operation.ReorganizationNotification) {
       await handleReorganizationNotification(
-        messageData as unknown as ReorganizationEmailData
+        messageData as unknown as ReorganizationNotification
       );
-    } else if (operation === 'failure-notification') {
+    } else if (operation === Operation.FailureNotification) {
       await handleFailureNotification(
-        messageData as unknown as FailureNotificationData
+        messageData as unknown as FailureNotification
       );
     } else {
       logger.warn('Unknown notification operation', { operation });

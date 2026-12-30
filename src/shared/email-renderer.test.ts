@@ -4,9 +4,8 @@ import {
   renderCalendarEmail,
   renderReorganizationEmail,
   CalendarEmailData,
-  ReorganizationEmailData,
-  SuccessEmailData,
 } from './email-renderer';
+import { ReorganizationNotification, SuccessNotification } from './messages';
 
 const originalPrefix = process.env.EMAIL_SUBJECT_PREFIX;
 
@@ -19,7 +18,7 @@ afterEach(() => {
 });
 
 describe('renderSuccessEmail', () => {
-  const data: SuccessEmailData = {
+  const data: SuccessNotification = {
     firestoreDocId: 'doc-abc123',
     fileId: 'file-123',
     fileName: 'invoice.pdf',
@@ -480,7 +479,7 @@ describe('renderCalendarEmail', () => {
 });
 
 describe('renderReorganizationEmail', () => {
-  const data: ReorganizationEmailData = {
+  const data: ReorganizationNotification = {
     folderId: 'changed-folder-id',
     folderPath: ['請求書', '取引先A'],
     items: [
