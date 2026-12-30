@@ -9,13 +9,13 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-export type LogSeverity = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR';
+type LogSeverity = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR';
 
 // The second argument the Functions Framework passes to a legacy-signature
 // event handler. Only the event ID is consumed: it is the Pub/Sub message ID or
 // the CloudEvent ID, and it stays the same across retries, so one query on it
 // shows every attempt.
-export interface EventHandlerContext {
+interface EventHandlerContext {
   eventId?: string;
 }
 

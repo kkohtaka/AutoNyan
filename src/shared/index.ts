@@ -8,3 +8,4 @@ export * from './folder-description';
 export * from './folder-organization';
 export * from './drive-auth';
 export * from './stage-failure';
+export * from './config';

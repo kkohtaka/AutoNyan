@@ -1,5 +1,6 @@
 import { GoogleAuth, Impersonated } from 'google-auth-library';
 import type { google } from 'googleapis';
+import { requireEnv } from './config';
 
 /**
  * An authenticated client accepted by googleapis as its `auth` option.
@@ -31,12 +32,7 @@ const clients = new Map<string, DriveAuth>();
  * @returns Credentials for the Drive identity
  */
 export async function createDriveAuth(scopes: string[]): Promise<DriveAuth> {
-  const targetPrincipal = process.env.DRIVE_IDENTITY_EMAIL;
-  if (!targetPrincipal) {
-    throw new Error(
-      'Missing required environment variable: DRIVE_IDENTITY_EMAIL'
-    );
-  }
+  const targetPrincipal = requireEnv('DRIVE_IDENTITY_EMAIL');
 
   const key = `${targetPrincipal} ${[...scopes].sort().join(' ')}`;
   const cached = clients.get(key);

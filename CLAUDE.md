@@ -636,9 +636,16 @@ service_config {
 }
 ```
 
-Access in code via `process.env`:
+Read them through the shared configuration module, which also holds the
+Firestore collection names:
 ```typescript
+// Optional: read process.env directly, with the default in code.
 const topicName = process.env.TOPIC_NAME || 'default-topic';
+// Required: requireEnv / requireEnvs throw a plain Error, which the handlers
+// retry, because a missing variable is a deployment mistake a redeploy fixes.
+const nextTopic = requireEnv('NEXT_STAGE_TOPIC');
+const firestore = new Firestore({ databaseId: getFirestoreDatabaseId() });
+const docs = firestore.collection(EXTRACTED_TEXTS_COLLECTION);
 ```
 
 ## GitHub Actions CI/CD Pipeline

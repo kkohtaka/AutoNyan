@@ -3,11 +3,11 @@ import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePubl
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 
 // Common interfaces for different event types
-export interface PubSubMessage<T = Record<string, unknown>> {
+interface PubSubMessage<T = Record<string, unknown>> {
   data: T;
 }
 
-export interface StorageEventData {
+interface StorageEventData {
   bucket: string;
   name: string;
   contentType?: string;
@@ -195,36 +195,6 @@ export function validateRequiredFields<T extends Record<string, unknown>>(
       missingFields[0] as string
     );
   }
-}
-
-/**
- * Extracts environment variables with validation
- * @param envVars - Object mapping environment variable names to their required status
- * @returns Object with extracted environment variables
- */
-export function getEnvironmentVariables<T extends Record<string, boolean>>(
-  envVars: T
-): Record<keyof T, string> {
-  const result = {} as Record<keyof T, string>;
-  const missing: string[] = [];
-
-  for (const [envVar, required] of Object.entries(envVars)) {
-    const value = process.env[envVar] || process.env[`GOOGLE_CLOUD_${envVar}`];
-
-    if (!value && required) {
-      missing.push(envVar);
-    } else if (value) {
-      result[envVar as keyof T] = value;
-    }
-  }
-
-  if (missing.length > 0) {
-    throw new ValidationError(
-      `Missing required environment variables: ${missing.join(', ')}`
-    );
-  }
-
-  return result;
 }
 
 /**

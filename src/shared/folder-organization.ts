@@ -2,10 +2,6 @@ import { createHash } from 'crypto';
 import { CategoryFolder } from './category-folders';
 import { resolveNamingRule } from './folder-description';
 
-// Name of the Firestore collection that holds one document per processed file.
-// The re-organization flow spans three functions that all query it.
-export const EXTRACTED_TEXTS_COLLECTION = 'extracted_texts';
-
 /**
  * State of one re-organization request, stored on the document under
  * `reorganization`.

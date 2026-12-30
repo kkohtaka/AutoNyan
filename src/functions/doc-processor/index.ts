@@ -11,6 +11,7 @@ import {
   PermanentError,
   validateRequiredFields,
   withEventContext,
+  requireEnvironment,
 } from 'autonyan-shared';
 import { createHash } from 'crypto';
 import { google } from 'googleapis';
@@ -59,12 +60,7 @@ const docProcessorHandler = async (
     // Initialize Cloud Storage client
     const storage = new Storage();
     const projectId = getProjectId();
-    const environment = process.env.ENVIRONMENT;
-    if (!environment) {
-      throw new Error(
-        'ENVIRONMENT environment variable is required but not set'
-      );
-    }
+    const environment = requireEnvironment();
     const bucketName = `${projectId}-${environment}-document-storage`;
     const bucket = storage.bucket(bucketName);
 

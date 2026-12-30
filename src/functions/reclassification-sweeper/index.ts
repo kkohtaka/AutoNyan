@@ -10,6 +10,9 @@ import {
   listCategoryTree,
   logger,
   withEventContext,
+  getFirestoreDatabaseId,
+  requireEnv,
+  requireEnvs,
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 import { getFileState } from './drive-operations';
@@ -52,21 +55,12 @@ const reclassificationSweeperHandler = async (
   try {
     logger.info('Received CloudEvent', { cloudEvent });
 
-    const categoryRootFolderId = process.env.CATEGORY_ROOT_FOLDER_ID;
-    const uncategorizedFolderId = process.env.UNCATEGORIZED_FOLDER_ID;
+    const {
+      CATEGORY_ROOT_FOLDER_ID: categoryRootFolderId,
+      UNCATEGORIZED_FOLDER_ID: uncategorizedFolderId,
+    } = requireEnvs('CATEGORY_ROOT_FOLDER_ID', 'UNCATEGORIZED_FOLDER_ID');
 
-    if (!categoryRootFolderId || !uncategorizedFolderId) {
-      throw new Error(
-        'Missing required environment variables: CATEGORY_ROOT_FOLDER_ID or UNCATEGORIZED_FOLDER_ID'
-      );
-    }
-
-    const classifierTopicName = process.env.FILE_CLASSIFIER_TOPIC;
-    if (!classifierTopicName) {
-      throw new Error(
-        'Missing required environment variable: FILE_CLASSIFIER_TOPIC'
-      );
-    }
+    const classifierTopicName = requireEnv('FILE_CLASSIFIER_TOPIC');
 
     // The sweep only inspects Drive: it lists the category folders and reads a
     // file's name and parents. Moving or renaming it is the classifier's job.
@@ -106,8 +100,7 @@ const reclassificationSweeperHandler = async (
       };
     }
 
-    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
-    const firestore = new Firestore({ databaseId });
+    const firestore = new Firestore({ databaseId: getFirestoreDatabaseId() });
 
     const snapshot = await firestore
       .collection(EXTRACTED_TEXTS_COLLECTION)

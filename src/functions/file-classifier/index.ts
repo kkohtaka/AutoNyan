@@ -16,6 +16,9 @@ import {
   resolveNamingRule,
   validateRequiredFields,
   withEventContext,
+  EXTRACTED_TEXTS_COLLECTION,
+  getFirestoreDatabaseId,
+  requireEnvs,
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 import { classifyWithGemini, ClassificationResult } from './classification';
@@ -95,14 +98,10 @@ const fileClassifierHandler = async (
 
     // Get environment variables
     const projectId = getProjectId();
-    const categoryRootFolderId = process.env.CATEGORY_ROOT_FOLDER_ID;
-    const uncategorizedFolderId = process.env.UNCATEGORIZED_FOLDER_ID;
-
-    if (!categoryRootFolderId || !uncategorizedFolderId) {
-      throw new Error(
-        'Missing required environment variables: CATEGORY_ROOT_FOLDER_ID or UNCATEGORIZED_FOLDER_ID'
-      );
-    }
+    const {
+      CATEGORY_ROOT_FOLDER_ID: categoryRootFolderId,
+      UNCATEGORIZED_FOLDER_ID: uncategorizedFolderId,
+    } = requireEnvs('CATEGORY_ROOT_FOLDER_ID', 'UNCATEGORIZED_FOLDER_ID');
 
     logger.info('Processing classification for file', {
       fileName: eventData.fileName,
@@ -158,7 +157,7 @@ const fileClassifierHandler = async (
           projectId,
           auth,
           firestore: new Firestore({
-            databaseId: process.env.FIRESTORE_DATABASE_ID || '(default)',
+            databaseId: getFirestoreDatabaseId(),
           }),
           categoryFolders,
           pageInfo,
@@ -257,13 +256,12 @@ const fileClassifierHandler = async (
       }
     }
 
-    // Update Firestore document with classification results FIRST
-    // This ensures E2E tests can verify classification even if file move fails
-    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
+    // Store the classification before moving the file, so a failed Drive move
+    // does not lose it.
     const firestore = new Firestore({
-      databaseId,
+      databaseId: getFirestoreDatabaseId(),
     });
-    const documentPath = `extracted_texts/${eventData.firestoreDocId}`;
+    const documentPath = `${EXTRACTED_TEXTS_COLLECTION}/${eventData.firestoreDocId}`;
 
     logger.info('Updating Firestore document', { documentPath });
 

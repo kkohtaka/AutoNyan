@@ -9,6 +9,9 @@ import {
   parseStorageEvent,
   PermanentError,
   withEventContext,
+  EXTRACTED_TEXTS_COLLECTION,
+  getFirestoreDatabaseId,
+  requireEnvironment,
 } from 'autonyan-shared';
 
 // Firestore caps a document at 1 MiB and the classification prompt reads only
@@ -119,9 +122,8 @@ const textFirebaseWriterHandler = async (
 
     // Initialize clients
     const storage = new Storage();
-    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
     const firestore = new Firestore({
-      databaseId,
+      databaseId: getFirestoreDatabaseId(),
     });
 
     // Vision API writes result objects without custom metadata, so the
@@ -136,12 +138,7 @@ const textFirebaseWriterHandler = async (
     const contentHash = hashMatch[1];
 
     const projectId = getProjectId();
-    const environment = process.env.ENVIRONMENT;
-    if (!environment) {
-      throw new Error(
-        'ENVIRONMENT environment variable is required but not set'
-      );
-    }
+    const environment = requireEnvironment();
 
     const documentBucket = `${projectId}-${environment}-document-storage`;
     const originalObjectName = `documents/${contentHash}`;
@@ -255,7 +252,9 @@ const textFirebaseWriterHandler = async (
 
     // Keyed by content hash so that a second finalize event for the same
     // result object cannot store the document twice.
-    const docRef = firestore.collection('extracted_texts').doc(contentHash);
+    const docRef = firestore
+      .collection(EXTRACTED_TEXTS_COLLECTION)
+      .doc(contentHash);
     const classifierTopicName = process.env.FILE_CLASSIFIER_TOPIC;
 
     let alreadyStored = false;
