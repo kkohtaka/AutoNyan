@@ -15,12 +15,6 @@ import {
 import { createHash } from 'crypto';
 import { drive_v3, google } from 'googleapis';
 
-// Firestore collection used to record which (fileId, modifiedTime) pairs have
-// already been published downstream. This makes scheduled scans idempotent:
-// without it, every scan re-publishes every file, causing the per-file pipeline
-// (Drive download, Vision API, Gemini classification) to run again and billing
-// to grow linearly with file count on every schedule tick.
-
 // Build a deterministic, Firestore-safe document ID from the file identity.
 // modifiedTime is included so that a genuinely updated file is reprocessed,
 // while an unchanged file is skipped on subsequent scans.

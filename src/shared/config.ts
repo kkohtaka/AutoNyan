@@ -1,5 +1,8 @@
 // Firestore collections, each written by one stage and read by others.
 export const EXTRACTED_TEXTS_COLLECTION = 'extracted_texts';
+// Records which (fileId, modifiedTime) pairs the scanner has already published
+// downstream, so a scheduled scan does not re-run the billable per-file
+// pipeline for every unchanged file on every tick.
 export const SCANNED_FILES_COLLECTION = 'scanned_files';
 export const CALENDAR_EVENTS_COLLECTION = 'calendar_events';
 
