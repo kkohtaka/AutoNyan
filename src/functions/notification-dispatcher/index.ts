@@ -19,10 +19,6 @@ import {
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 
-interface NotificationMessage extends Record<string, unknown> {
-  [key: string]: unknown;
-}
-
 interface ServiceAccountKey {
   client_email: string;
   private_key: string;
@@ -109,45 +105,6 @@ async function sendEmail(
   });
 }
 
-async function handleSuccessNotification(
-  data: SuccessNotification
-): Promise<void> {
-  const saKeyJson = process.env.NOTIFICATION_SA_KEY;
-  if (!saKeyJson) {
-    logger.warn(
-      'NOTIFICATION_SA_KEY is not set, skipping success notification email'
-    );
-    return;
-  }
-
-  const fromEmail = process.env.NOTIFICATION_FROM_EMAIL || '';
-  const saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
-
-  const emailAddresses = await listFolderRecipients(
-    data.destinationFolderId,
-    NOTIFY_VIEWER_ROLES
-  );
-
-  if (emailAddresses.length === 0) {
-    logger.warn('No email addresses found for destination folder', {
-      destinationFolderId: data.destinationFolderId,
-    });
-    return;
-  }
-
-  const email = renderSuccessEmail(data);
-
-  for (const toEmail of emailAddresses) {
-    await sendEmail(toEmail, email, fromEmail, saKey);
-  }
-
-  logger.info('Sent success notification', {
-    recipientCount: emailAddresses.length,
-    fileName: data.fileName,
-    subject: email.subject,
-  });
-}
-
 // Resolve notification recipients from a Drive folder's collaborators.
 async function listFolderRecipients(
   // Undefined only for a calendar notification whose request carried no
@@ -180,95 +137,157 @@ async function listFolderRecipients(
     .map((p) => p.emailAddress as string);
 }
 
-async function handleCalendarNotification(
-  data: CalendarNotification
-): Promise<void> {
-  const saKeyJson = process.env.NOTIFICATION_SA_KEY;
-  if (!saKeyJson) {
-    logger.warn(
-      'NOTIFICATION_SA_KEY is not set, skipping calendar notification email'
-    );
-    return;
-  }
-
-  const fromEmail = process.env.NOTIFICATION_FROM_EMAIL || '';
-  const saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
-
-  const emailAddresses = await listFolderRecipients(
-    data.categoryFolderId,
-    NOTIFY_VIEWER_ROLES
-  );
-
-  if (emailAddresses.length === 0) {
-    logger.warn('No email addresses found for category folder', {
-      categoryFolderId: data.categoryFolderId,
-    });
-    return;
-  }
-
-  // One mail per document, however many events it produced.
-  const email = renderCalendarEmail(data);
-
-  for (const toEmail of emailAddresses) {
-    await sendEmail(toEmail, email, fromEmail, saKey);
-  }
-
-  logger.info('Sent calendar notification', {
-    recipientCount: emailAddresses.length,
-    fileName: data.fileName,
-    registeredCount: data.registeredEvents.length,
-    subject: email.subject,
-  });
+/**
+ * How one notification operation is delivered. Every operation goes through
+ * deliverNotification; a route supplies only what differs between them.
+ */
+interface NotificationRoute<T> {
+  // Names the mail in the warning logged when no credential is configured.
+  kind: string;
+  // Resolves the recipients, logging its own warning when there are none.
+  recipients: (data: T) => Promise<string[]>;
+  render: (data: T) => RenderedEmail;
+  // The completion log entry.
+  sentLog: (
+    data: T,
+    recipientCount: number,
+    email: RenderedEmail
+  ) => { message: string; fields: Record<string, unknown> };
 }
 
-async function handleReorganizationNotification(
-  data: ReorganizationNotification
-): Promise<void> {
-  const saKeyJson = process.env.NOTIFICATION_SA_KEY;
-  if (!saKeyJson) {
-    logger.warn(
-      'NOTIFICATION_SA_KEY is not set, skipping re-organization notification email'
-    );
-    return;
+// Collaborators of a folder, or none with a warning naming the folder.
+async function folderRecipients(
+  folderId: string | undefined,
+  roles: string[],
+  warning: string,
+  folderField: string
+): Promise<string[]> {
+  const emailAddresses = await listFolderRecipients(folderId, roles);
+  if (emailAddresses.length === 0) {
+    logger.warn(warning, { [folderField]: folderId });
   }
+  return emailAddresses;
+}
 
-  const fromEmail = process.env.NOTIFICATION_FROM_EMAIL || '';
-  const saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
+const successRoute: NotificationRoute<SuccessNotification> = {
+  kind: 'success',
+  recipients: (data) =>
+    folderRecipients(
+      data.destinationFolderId,
+      NOTIFY_VIEWER_ROLES,
+      'No email addresses found for destination folder',
+      'destinationFolderId'
+    ),
+  render: renderSuccessEmail,
+  sentLog: (data, recipientCount, email) => ({
+    message: 'Sent success notification',
+    fields: { recipientCount, fileName: data.fileName, subject: email.subject },
+  }),
+};
 
+const calendarRoute: NotificationRoute<CalendarNotification> = {
+  kind: 'calendar',
+  recipients: (data) =>
+    folderRecipients(
+      data.categoryFolderId,
+      NOTIFY_VIEWER_ROLES,
+      'No email addresses found for category folder',
+      'categoryFolderId'
+    ),
+  // One mail per document, however many events it produced.
+  render: renderCalendarEmail,
+  sentLog: (data, recipientCount, email) => ({
+    message: 'Sent calendar notification',
+    fields: {
+      recipientCount,
+      fileName: data.fileName,
+      registeredCount: data.registeredEvents.length,
+      subject: email.subject,
+    },
+  }),
+};
+
+const reorganizationRoute: NotificationRoute<ReorganizationNotification> = {
+  kind: 're-organization',
   // Addressed by the folder whose rule or subfolders changed, so one batch
   // is one mail even when its files ended up in several subfolders.
-  const emailAddresses = await listFolderRecipients(
-    data.folderId,
-    NOTIFY_VIEWER_ROLES
-  );
+  recipients: (data) =>
+    folderRecipients(
+      data.folderId,
+      NOTIFY_VIEWER_ROLES,
+      'No email addresses found for re-organized folder',
+      'folderId'
+    ),
+  render: renderReorganizationEmail,
+  sentLog: (data, recipientCount, email) => ({
+    message: 'Sent re-organization notification',
+    fields: {
+      recipientCount,
+      fileCount: data.items.length,
+      subject: email.subject,
+    },
+  }),
+};
 
-  if (emailAddresses.length === 0) {
-    logger.warn('No email addresses found for re-organized folder', {
-      folderId: data.folderId,
-    });
-    return;
-  }
+const failureRoute: NotificationRoute<FailureNotification> = {
+  kind: 'failure',
+  // The owners of the folder the failed file sits in, or of the folder the
+  // failure concerns.
+  recipients: async (data) => {
+    const auth = await createDriveAuth([
+      'https://www.googleapis.com/auth/drive.readonly',
+    ]);
+    const drive = google.drive({ version: 'v3', auth });
 
-  const email = renderReorganizationEmail(data);
+    let lookupFolderId: string | undefined;
 
-  for (const toEmail of emailAddresses) {
-    await sendEmail(toEmail, email, fromEmail, saKey);
-  }
+    if (data.fileId) {
+      const fileResponse = await drive.files.get({
+        fileId: data.fileId,
+        fields: 'parents',
+        supportsAllDrives: true,
+      });
+      const parents = fileResponse.data.parents;
+      if (parents && parents.length > 0) {
+        lookupFolderId = parents[0];
+      }
+    } else if (data.folderId) {
+      lookupFolderId = data.folderId;
+    }
 
-  logger.info('Sent re-organization notification', {
-    recipientCount: emailAddresses.length,
-    fileCount: data.items.length,
-    subject: email.subject,
-  });
-}
+    if (!lookupFolderId) {
+      logger.warn(
+        'No fileId or folderId available, cannot determine owner for failure notification'
+      );
+      return [];
+    }
 
-async function handleFailureNotification(
-  data: FailureNotification
+    return folderRecipients(
+      lookupFolderId,
+      FOLDER_OWNER_ROLES,
+      'No owner or organizer found for folder',
+      'folderId'
+    );
+  },
+  render: renderFailureEmail,
+  sentLog: (data, recipientCount, email) => ({
+    message: 'Sent failure notification',
+    fields: {
+      ownerCount: recipientCount,
+      stageName: data.stageName,
+      subject: email.subject,
+    },
+  }),
+};
+
+async function deliverNotification<T>(
+  route: NotificationRoute<T>,
+  data: T
 ): Promise<void> {
   const saKeyJson = process.env.NOTIFICATION_SA_KEY;
   if (!saKeyJson) {
     logger.warn(
-      'NOTIFICATION_SA_KEY is not set, skipping failure notification email'
+      `NOTIFICATION_SA_KEY is not set, skipping ${route.kind} notification email`
     );
     return;
   }
@@ -276,94 +295,64 @@ async function handleFailureNotification(
   const fromEmail = process.env.NOTIFICATION_FROM_EMAIL || '';
   const saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
 
-  const auth = await createDriveAuth([
-    'https://www.googleapis.com/auth/drive.readonly',
-  ]);
-  const drive = google.drive({ version: 'v3', auth });
-
-  let lookupFolderId: string | undefined;
-
-  if (data.fileId) {
-    const fileResponse = await drive.files.get({
-      fileId: data.fileId,
-      fields: 'parents',
-      supportsAllDrives: true,
-    });
-    const parents = fileResponse.data.parents;
-    if (parents && parents.length > 0) {
-      lookupFolderId = parents[0];
-    }
-  } else if (data.folderId) {
-    lookupFolderId = data.folderId;
-  }
-
-  if (!lookupFolderId) {
-    logger.warn(
-      'No fileId or folderId available, cannot determine owner for failure notification'
-    );
+  const recipients = await route.recipients(data);
+  if (recipients.length === 0) {
     return;
   }
 
-  const ownerEmails = await listFolderRecipients(
-    lookupFolderId,
-    FOLDER_OWNER_ROLES
-  );
+  const email = route.render(data);
 
-  if (ownerEmails.length === 0) {
-    logger.warn('No owner or organizer found for folder', {
-      folderId: lookupFolderId,
-    });
-    return;
-  }
-
-  const email = renderFailureEmail(data);
-
-  for (const toEmail of ownerEmails) {
+  for (const toEmail of recipients) {
     await sendEmail(toEmail, email, fromEmail, saKey);
   }
 
-  logger.info('Sent failure notification', {
-    ownerCount: ownerEmails.length,
-    stageName: data.stageName,
-    subject: email.subject,
-  });
+  const { message, fields } = route.sentLog(data, recipients.length, email);
+  logger.info(message, fields);
 }
 
+/**
+ * Bind a route to the message body. The operation attribute is what says
+ * which message a body is, so this is the one place the parsed body takes
+ * the route's type.
+ */
+function routeFor<T>(
+  route: NotificationRoute<T>
+): (body: Record<string, unknown>) => Promise<void> {
+  return (body) => deliverNotification(route, body as T);
+}
+
+const routes: Record<string, (body: Record<string, unknown>) => Promise<void>> =
+  {
+    [Operation.SuccessNotification]: routeFor(successRoute),
+    [Operation.CalendarNotification]: routeFor(calendarRoute),
+    [Operation.ReorganizationNotification]: routeFor(reorganizationRoute),
+    [Operation.FailureNotification]: routeFor(failureRoute),
+  };
+
+// PubSub message attributes are delivered at the top level of the CloudEvent;
+// cloudEvent.data carries only the base64-encoded message body.
+type NotificationEvent = CloudEvent<MessagePublishedData> & {
+  attributes?: Record<string, string>;
+};
+
 const notificationDispatcherHandler = async (
-  cloudEvent: CloudEvent<MessagePublishedData>
+  cloudEvent: NotificationEvent
 ): Promise<void> => {
   try {
     logger.info('Received PubSub event', { cloudEvent });
 
     const { data: messageData } =
-      parsePubSubEvent<NotificationMessage>(cloudEvent);
+      parsePubSubEvent<Record<string, unknown>>(cloudEvent);
 
-    // PubSub message attributes are delivered at the top level of the
-    // CloudEvent (cloudEvent.attributes); cloudEvent.data carries only the
-    // base64-encoded message body.
-    const attributes =
-      (cloudEvent as unknown as { attributes?: Record<string, string> })
-        .attributes ?? {};
-    const operation = attributes['operation'];
+    const operation = (cloudEvent.attributes ?? {})['operation'];
 
     logger.info('Processing notification operation', { operation });
 
-    if (operation === Operation.SuccessNotification) {
-      await handleSuccessNotification(
-        messageData as unknown as SuccessNotification
-      );
-    } else if (operation === Operation.CalendarNotification) {
-      await handleCalendarNotification(
-        messageData as unknown as CalendarNotification
-      );
-    } else if (operation === Operation.ReorganizationNotification) {
-      await handleReorganizationNotification(
-        messageData as unknown as ReorganizationNotification
-      );
-    } else if (operation === Operation.FailureNotification) {
-      await handleFailureNotification(
-        messageData as unknown as FailureNotification
-      );
+    const deliver = Object.hasOwn(routes, operation)
+      ? routes[operation]
+      : undefined;
+    if (deliver) {
+      await deliver(messageData);
     } else {
       logger.warn('Unknown notification operation', { operation });
     }
