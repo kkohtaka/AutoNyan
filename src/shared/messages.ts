@@ -103,9 +103,7 @@ export interface CalendarRegistrationRequest {
   // Null when the classifier matched no category; such a document is filed as
   // Uncategorized and never maps to a calendar.
   category?: string | null;
-  // The folder the classifier filed the document into; it sets one on every
-  // request.
-  categoryFolderId: string;
+  categoryFolderId?: string;
   classificationConfidence?: number;
   modifiedTime?: string;
   // The source file in the document-storage bucket, which keeps the layout
@@ -168,8 +166,9 @@ export interface CalendarNotification {
   fileName: string;
   // Category folder the document was filed into; its collaborators are the
   // recipients. The calendar's own ACL cannot be read, since acl.list requires
-  // calendar-owner rights that the sharing model does not grant.
-  categoryFolderId: string;
+  // calendar-owner rights that the sharing model does not grant. Absent when
+  // the registration request lacked it.
+  categoryFolderId?: string;
   calendarId: string;
   category: string;
   registeredEvents: CalendarEventSummary[];
