@@ -1,9 +1,11 @@
-import { VertexAI } from '@google-cloud/vertexai';
 import {
   CategoryFolder,
+  extractJsonObject,
   formatCategoryPath,
   normalizeFolderDescription,
+  replyText,
 } from 'autonyan-shared';
+import { geminiModel } from './gemini';
 import { PageInfo, preparePromptInput } from './partial-input';
 
 export interface ClassificationResult {
@@ -40,17 +42,7 @@ export async function classifyWithGemini(
   categories: CategoryFolder[],
   pageInfo?: PageInfo
 ): Promise<ClassificationResult> {
-  // Use region from environment variable, fallback to us-central1 if not set
-  const location = process.env.VERTEX_AI_LOCATION || 'us-central1';
-
-  const vertexAI = new VertexAI({
-    project: projectId,
-    location: location,
-  });
-
-  const model = vertexAI.getGenerativeModel({
-    model: 'gemini-2.5-flash',
-  });
+  const model = geminiModel(projectId);
 
   // The description sits on its own line so the path stays the only thing on
   // the numbered line: the model answers with the path, and matching is by
@@ -105,8 +97,7 @@ ${subfolderInstructions}- どのカテゴリーにも当てはまらない場合
 `;
 
   const result = await model.generateContent(prompt);
-  const response = result.response;
-  const responseText = response.candidates?.[0]?.content?.parts?.[0]?.text;
+  const responseText = replyText(result.response);
 
   if (!responseText) {
     throw new Error('No response from Gemini API');
@@ -146,17 +137,10 @@ ${subfolderInstructions}- どのカテゴリーにも当てはまらない場合
  * @returns Parsed classification data
  */
 function parseGeminiResponse(responseText: string): GeminiResponse {
-  // Extract JSON from markdown code block if present
-  const jsonMatch = responseText.match(/```json\s*([\s\S]*?)\s*```/);
-  const jsonText = jsonMatch ? jsonMatch[1] : responseText;
-
-  // Try to find JSON object in the text
-  const objectMatch = jsonText.match(/\{[\s\S]*\}/);
-  if (!objectMatch) {
+  const parsed = extractJsonObject(responseText) as GeminiResponse | undefined;
+  if (!parsed) {
     throw new Error('No JSON object found in Gemini response');
   }
-
-  const parsed = JSON.parse(objectMatch[0]) as GeminiResponse;
 
   // Validate response structure
   if (

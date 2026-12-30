@@ -1,3 +1,4 @@
+import { PermanentError } from 'autonyan-shared';
 import {
   EVENTS_RESPONSE_SCHEMA,
   extractEventsWithGemini,
@@ -158,6 +159,61 @@ describe('extractEventsWithGemini', () => {
     ]);
     const { events } = await extract();
     expect(events[0].items).toBeUndefined();
+  });
+
+  describe('reply parsing', () => {
+    const replyWith = (text: string | undefined) => {
+      mockGenerateContent.mockResolvedValue({
+        response: {
+          candidates: [
+            { content: { parts: [text === undefined ? {} : { text }] } },
+          ],
+        },
+      });
+    };
+
+    it('should raise a PermanentError when Gemini returns no text', async () => {
+      replyWith(undefined);
+      await expect(extract()).rejects.toThrow(
+        new PermanentError('No response from Gemini API')
+      );
+    });
+
+    it('should read events from a fenced json block', async () => {
+      replyWith(
+        '```json\n{"events":[{"title":"遠足","date":"10-02","confidence":0.8}]}\n```'
+      );
+      const { events } = await extract();
+      expect(events.map((e) => e.title)).toEqual(['遠足']);
+    });
+
+    it('should raise a PermanentError when the reply has no JSON object', async () => {
+      replyWith('no events');
+      await expect(extract()).rejects.toThrow(
+        new PermanentError('No JSON object found in Gemini response')
+      );
+    });
+
+    it('should raise a PermanentError when events is not an array', async () => {
+      replyWith('{"events": null}');
+      await expect(extract()).rejects.toThrow(
+        new PermanentError('Invalid response structure from Gemini')
+      );
+    });
+
+    it('should raise a PermanentError for an event without a title', async () => {
+      replyWith('{"events":[{"date":"10-02","confidence":0.8}]}');
+      await expect(extract()).rejects.toThrow(
+        new PermanentError('Invalid event structure from Gemini')
+      );
+    });
+
+    it('should let a SyntaxError from invalid JSON through unchanged', async () => {
+      replyWith('{"events": [}');
+      const thrown = await extract().catch((error: unknown) => error);
+      expect(thrown).toBeInstanceOf(SyntaxError);
+      expect(thrown).not.toBeInstanceOf(PermanentError);
+    });
   });
 
   it('should send the text alone when there is no source file', async () => {

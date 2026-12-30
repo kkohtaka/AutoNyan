@@ -1,5 +1,6 @@
-import { ResponseSchema, SchemaType, VertexAI } from '@google-cloud/vertexai';
-import { PermanentError } from 'autonyan-shared';
+import { ResponseSchema, SchemaType } from '@google-cloud/vertexai';
+import { extractJsonObject, PermanentError, replyText } from 'autonyan-shared';
+import { geminiModel } from './gemini';
 import { SourceDocument } from './source-document';
 
 // A lunch menu is reference information rather than an appointment, so the
@@ -138,16 +139,7 @@ export async function extractEventsWithGemini(
   timeZone: string,
   sourceDocument: SourceDocument | null
 ): Promise<ExtractionResult> {
-  const location = process.env.VERTEX_AI_LOCATION || 'us-central1';
-
-  const vertexAI = new VertexAI({
-    project: projectId,
-    location: location,
-  });
-
-  const model = vertexAI.getGenerativeModel({
-    model: 'gemini-2.5-flash',
-  });
+  const model = geminiModel(projectId);
 
   const truncated = text.length > MAX_TEXT_LENGTH;
   const truncatedText = text.substring(0, MAX_TEXT_LENGTH);
@@ -222,8 +214,7 @@ ${truncatedText}
       responseSchema: EVENTS_RESPONSE_SCHEMA,
     },
   });
-  const responseText =
-    result.response.candidates?.[0]?.content?.parts?.[0]?.text;
+  const responseText = replyText(result.response);
 
   if (!responseText) {
     throw new PermanentError('No response from Gemini API');
@@ -293,15 +284,11 @@ function normalizeTime(value: string | null | undefined): string | undefined {
 }
 
 function parseGeminiResponse(responseText: string): GeminiEvent[] {
-  const jsonMatch = responseText.match(/```json\s*([\s\S]*?)\s*```/);
-  const jsonText = jsonMatch ? jsonMatch[1] : responseText;
-
-  const objectMatch = jsonText.match(/\{[\s\S]*\}/);
-  if (!objectMatch) {
+  const parsed = extractJsonObject(responseText) as
+    { events?: unknown } | undefined;
+  if (!parsed) {
     throw new PermanentError('No JSON object found in Gemini response');
   }
-
-  const parsed = JSON.parse(objectMatch[0]) as { events?: unknown };
 
   if (!Array.isArray(parsed.events)) {
     throw new PermanentError('Invalid response structure from Gemini');
