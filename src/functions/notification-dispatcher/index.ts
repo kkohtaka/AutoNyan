@@ -302,11 +302,37 @@ async function deliverNotification<T>(
 
   const email = route.render(data);
 
+  // A retry mails every recipient again, so it is worth one only when nobody
+  // received the mail; a partial failure is logged and acknowledged.
+  const failures: { recipient: string; error: unknown }[] = [];
   for (const toEmail of recipients) {
-    await sendEmail(toEmail, email, fromEmail, saKey);
+    try {
+      await sendEmail(toEmail, email, fromEmail, saKey);
+    } catch (error) {
+      failures.push({ recipient: toEmail, error });
+    }
   }
 
-  const { message, fields } = route.sentLog(data, recipients.length, email);
+  if (failures.length > 0) {
+    logger.warn(
+      `Failed to send ${route.kind} notification to ${failures.length} of ${recipients.length} recipients`,
+      {
+        failedRecipients: failures.map(({ recipient, error }) => ({
+          recipient,
+          error: error instanceof Error ? error.message : String(error),
+        })),
+      }
+    );
+  }
+  if (failures.length === recipients.length) {
+    throw failures[0].error;
+  }
+
+  const { message, fields } = route.sentLog(
+    data,
+    recipients.length - failures.length,
+    email
+  );
   logger.info(message, fields);
 }
 
