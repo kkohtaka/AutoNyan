@@ -256,9 +256,11 @@ const textFirebaseWriterHandler = async (
     };
 
     // Keyed by content hash so that a second finalize event for the same
-    // result object cannot store the document, or classify it, twice.
+    // result object cannot store the document twice.
     const docRef = firestore.collection('extracted_texts').doc(contentHash);
+    const classifierTopicName = process.env.FILE_CLASSIFIER_TOPIC;
 
+    let alreadyStored = false;
     try {
       await docRef.create(extractedTextDoc);
     } catch (createError) {
@@ -267,70 +269,78 @@ const textFirebaseWriterHandler = async (
       ) {
         throw createError;
       }
-
-      logger.info('Extracted text already stored, skipping duplicate event', {
-        originalFileName,
-        contentHash,
-      });
-
-      return {
-        message: `Extracted text already stored for ${originalFileName}`,
-        firestoreDocId: docRef.id,
-        textLength: extractedText.length,
-        confidence: overallConfidence,
-        pages: totalPages,
-        originalFileName: originalFileName,
-        classificationTriggered: false,
-        duplicate: true,
-      };
+      alreadyStored = true;
     }
 
-    // Trigger file classification via PubSub (if topic is configured)
-    const classifierTopicName = process.env.FILE_CLASSIFIER_TOPIC;
+    // The classification request is published after the document is created,
+    // so a delivery that failed or crashed in between leaves a stored
+    // document that no later stage would ever classify. The redelivery
+    // publishes it again for as long as the classifier has not written the
+    // document's category field.
+    if (alreadyStored) {
+      const stored = await docRef.get();
+      const classified = stored.data()?.category !== undefined;
+
+      if (classified || !classifierTopicName) {
+        logger.info('Extracted text already stored, skipping duplicate event', {
+          originalFileName,
+          contentHash,
+        });
+
+        return {
+          message: `Extracted text already stored for ${originalFileName}`,
+          firestoreDocId: docRef.id,
+          textLength: extractedText.length,
+          confidence: overallConfidence,
+          pages: totalPages,
+          originalFileName: originalFileName,
+          classificationTriggered: false,
+          duplicate: true,
+        };
+      }
+
+      logger.info(
+        'Extracted text already stored but not classified, publishing classification trigger again',
+        { originalFileName, contentHash }
+      );
+    }
+
     let classificationTriggered = false;
 
     if (classifierTopicName) {
-      const pubsub = new PubSub();
+      const classificationData = {
+        firestoreDocId: docRef.id,
+        fileId: originalFileId,
+        fileName: originalFileName,
+        extractedText: extractedText,
+        confidence: overallConfidence,
+        totalPages,
+        includedPages,
+        // Carried through to calendar registration, where it is the
+        // reference date for resolving year-less dates.
+        modifiedTime: originalModifiedTime,
+        // Carried through to calendar registration, which reads the source
+        // file for the layout the extracted text loses.
+        objectName: originalObjectName,
+      };
 
-      try {
-        const classificationData = {
-          firestoreDocId: docRef.id,
+      // A publish failure propagates as a transient failure: the retry finds
+      // the document stored and unclassified and publishes again.
+      await new PubSub().topic(classifierTopicName).publishMessage({
+        json: classificationData,
+        attributes: {
+          operation: 'file-classification',
           fileId: originalFileId,
-          fileName: originalFileName,
-          extractedText: extractedText,
-          confidence: overallConfidence,
-          totalPages,
-          includedPages,
-          // Carried through to calendar registration, where it is the
-          // reference date for resolving year-less dates.
-          modifiedTime: originalModifiedTime,
-          // Carried through to calendar registration, which reads the source
-          // file for the layout the extracted text loses.
-          objectName: originalObjectName,
-        };
+          mimeType: originalMimeType || 'unknown',
+        },
+      });
 
-        const topic = pubsub.topic(classifierTopicName);
-        await topic.publishMessage({
-          json: classificationData,
-          attributes: {
-            operation: 'file-classification',
-            fileId: originalFileId,
-            mimeType: originalMimeType || 'unknown',
-          },
-        });
+      classificationTriggered = true;
 
-        classificationTriggered = true;
-
-        logger.info('Published classification trigger', {
-          originalFileName,
-          topicName: classifierTopicName,
-        });
-      } catch (pubsubError) {
-        // PubSub failure here is non-fatal: the text is already in Firestore.
-        logger.warn('Failed to publish classification trigger', {
-          error: pubsubError,
-        });
-      }
+      logger.info('Published classification trigger', {
+        originalFileName,
+        topicName: classifierTopicName,
+      });
     } else {
       logger.info(
         'FILE_CLASSIFIER_TOPIC not set, skipping classification trigger'
@@ -338,13 +348,16 @@ const textFirebaseWriterHandler = async (
     }
 
     const result = {
-      message: `Successfully stored extracted text from ${originalFileName}`,
+      message: alreadyStored
+        ? `Extracted text already stored for ${originalFileName}; classification triggered again`
+        : `Successfully stored extracted text from ${originalFileName}`,
       firestoreDocId: docRef.id,
       textLength: extractedText.length,
       confidence: overallConfidence,
       pages: totalPages,
       originalFileName: originalFileName,
       classificationTriggered: classificationTriggered,
+      ...(alreadyStored ? { duplicate: true } : {}),
     };
 
     logger.info('Firebase storage completed', { result });

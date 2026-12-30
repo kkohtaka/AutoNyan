@@ -8,7 +8,10 @@ jest.mock('@google-cloud/storage');
 jest.mock('@google-cloud/pubsub');
 
 const mockCreate = jest.fn();
-const mockDoc = jest.fn().mockReturnValue({ id: 'abc123', create: mockCreate });
+const mockGet = jest.fn();
+const mockDoc = jest
+  .fn()
+  .mockReturnValue({ id: 'abc123', create: mockCreate, get: mockGet });
 const mockFirestore = {
   collection: jest.fn().mockReturnValue({ doc: mockDoc }),
 };
@@ -54,6 +57,7 @@ describe('textFirebaseWriter', () => {
     process.env.ENVIRONMENT = 'staging';
     process.env.FILE_CLASSIFIER_TOPIC = 'file-classification-trigger';
     mockCreate.mockResolvedValue(undefined);
+    mockPublishMessage.mockResolvedValue('message-id-1');
   });
 
   afterEach(() => {
@@ -266,7 +270,7 @@ describe('textFirebaseWriter', () => {
     });
   });
 
-  it('should publish no second classification for a document already stored', async () => {
+  it('should publish no second classification for a document already stored and classified', async () => {
     const cloudEvent = createCloudEvent({});
 
     mockStorage
@@ -283,6 +287,7 @@ describe('textFirebaseWriter', () => {
     mockCreate.mockRejectedValue(
       Object.assign(new Error('Document already exists'), { code: 6 })
     );
+    mockGet.mockResolvedValue({ data: () => ({ category: 'category-a' }) });
 
     const result = await textFirebaseWriter(cloudEvent.data!);
 
@@ -292,6 +297,89 @@ describe('textFirebaseWriter', () => {
     expect(result.firestoreDocId).toBe('abc123');
     expect(result.message).toContain('Extracted text already stored');
     expect(mockPublishMessage).not.toHaveBeenCalled();
+  });
+
+  describe('when the classification trigger is not published', () => {
+    const alreadyExists = () =>
+      Object.assign(new Error('Document already exists'), { code: 6 });
+
+    beforeEach(() => {
+      mockStorage
+        .bucket()
+        .file()
+        .getMetadata.mockResolvedValue([originalDocMetadata]);
+      mockStorage
+        .bucket()
+        .file()
+        .download.mockResolvedValue([
+          Buffer.from(JSON.stringify({ responses: pagesOfText(1) })),
+        ]);
+    });
+
+    it('should throw (retry) when the publish fails after the document is created', async () => {
+      mockPublishMessage.mockRejectedValueOnce(
+        new Error('Pub/Sub unavailable')
+      );
+
+      await expect(
+        textFirebaseWriter(createCloudEvent({}).data!)
+      ).rejects.toThrow('Firebase storage failed: Pub/Sub unavailable');
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should end with exactly one classification request after a failed publish and a redelivery', async () => {
+      const published: unknown[] = [];
+      mockPublishMessage
+        .mockRejectedValueOnce(new Error('Pub/Sub unavailable'))
+        .mockImplementation(async (message: { json: unknown }) => {
+          published.push(message.json);
+          return 'message-id-2';
+        });
+
+      await expect(
+        textFirebaseWriter(createCloudEvent({}).data!)
+      ).rejects.toThrow('Firebase storage failed: Pub/Sub unavailable');
+
+      // The redelivery finds the document stored but without a category.
+      mockCreate.mockRejectedValue(alreadyExists());
+      mockGet.mockResolvedValue({ data: () => ({ fileId: 'file123' }) });
+
+      const result = await textFirebaseWriter(createCloudEvent({}).data!);
+
+      expect(published).toHaveLength(1);
+      expect(published[0]).toMatchObject({
+        firestoreDocId: 'abc123',
+        fileId: 'file123',
+        fileName: 'test.pdf',
+      });
+      expect(mockTopic).toHaveBeenLastCalledWith('file-classification-trigger');
+      expect(result.duplicate).toBe(true);
+      expect(result.classificationTriggered).toBe(true);
+      expect(result.message).toContain('classification triggered again');
+    });
+
+    it('should publish no second classification for a document classified as uncategorized', async () => {
+      mockCreate.mockRejectedValue(alreadyExists());
+      mockGet.mockResolvedValue({ data: () => ({ category: null }) });
+
+      const result = await textFirebaseWriter(createCloudEvent({}).data!);
+
+      expect(result.duplicate).toBe(true);
+      expect(result.classificationTriggered).toBe(false);
+      expect(mockPublishMessage).not.toHaveBeenCalled();
+    });
+
+    it('should publish nothing for an unclassified stored document when FILE_CLASSIFIER_TOPIC is not set', async () => {
+      delete process.env.FILE_CLASSIFIER_TOPIC;
+      mockCreate.mockRejectedValue(alreadyExists());
+      mockGet.mockResolvedValue({ data: () => ({ fileId: 'file123' }) });
+
+      const result = await textFirebaseWriter(createCloudEvent({}).data!);
+
+      expect(result.duplicate).toBe(true);
+      expect(result.classificationTriggered).toBe(false);
+      expect(mockPublishMessage).not.toHaveBeenCalled();
+    });
   });
 
   it('should throw (retry) on other Firestore write failures', async () => {
