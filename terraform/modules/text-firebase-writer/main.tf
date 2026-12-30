@@ -26,9 +26,18 @@ resource "google_storage_bucket_iam_member" "text_firebase_writer_document_stora
   member = "serviceAccount:${google_service_account.text_firebase_writer.email}"
 }
 
-# IAM binding for PubSub publisher (to trigger file classifier)
-resource "google_project_iam_member" "text_firebase_writer_pubsub" {
+# Trigger classification of each stored document
+resource "google_pubsub_topic_iam_member" "text_firebase_writer_classifier_publisher" {
   project = var.project_id
+  topic   = var.file_classifier_trigger_topic
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:${google_service_account.text_firebase_writer.email}"
+}
+
+# Publish failure notifications
+resource "google_pubsub_topic_iam_member" "text_firebase_writer_notification_publisher" {
+  project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.text_firebase_writer.email}"
 }

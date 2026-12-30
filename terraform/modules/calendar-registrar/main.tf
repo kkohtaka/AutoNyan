@@ -27,9 +27,10 @@ resource "google_storage_bucket_iam_member" "calendar_registrar_document_storage
   member = "serviceAccount:${google_service_account.calendar_registrar.email}"
 }
 
-# IAM binding for PubSub publisher (to publish notifications)
-resource "google_project_iam_member" "calendar_registrar_pubsub_publisher" {
+# Publish registration and failure notifications
+resource "google_pubsub_topic_iam_member" "calendar_registrar_notification_publisher" {
   project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.calendar_registrar.email}"
 }
@@ -106,7 +107,7 @@ resource "google_cloudfunctions2_function" "calendar_registrar" {
     google_project_iam_member.calendar_registrar_firestore,
     google_project_iam_member.calendar_registrar_vertex_ai,
     google_storage_bucket_iam_member.calendar_registrar_document_storage,
-    google_project_iam_member.calendar_registrar_pubsub_publisher,
+    google_pubsub_topic_iam_member.calendar_registrar_notification_publisher,
     google_project_iam_member.calendar_registrar_service_usage,
     google_pubsub_topic.calendar_registration_trigger,
   ]

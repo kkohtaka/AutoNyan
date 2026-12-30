@@ -14,11 +14,18 @@ resource "google_service_account" "drive_scanner_sa" {
   description  = "Service account for Google Drive access via folder sharing and PubSub publishing"
 }
 
-# IAM binding for PubSub message publishing
-# Grants permission to publish messages to PubSub topics
-# Essential for the scanner to queue documents for classification
-resource "google_project_iam_member" "pubsub_publisher" {
+# Queue each discovered file for document preparation
+resource "google_pubsub_topic_iam_member" "doc_process_trigger_publisher" {
   project = var.project_id
+  topic   = var.doc_process_trigger_topic_name
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:${google_service_account.drive_scanner_sa.email}"
+}
+
+# Publish failure notifications
+resource "google_pubsub_topic_iam_member" "notification_publisher" {
+  project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.drive_scanner_sa.email}"
 }

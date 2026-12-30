@@ -22,9 +22,10 @@ resource "google_project_iam_member" "doc_processor_storage_access" {
   member  = "serviceAccount:${google_service_account.doc_processor_sa.email}"
 }
 
-# IAM binding for PubSub publisher (to publish failure notifications)
-resource "google_project_iam_member" "doc_processor_pubsub_publisher" {
+# Publish failure notifications
+resource "google_pubsub_topic_iam_member" "doc_processor_notification_publisher" {
   project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.doc_processor_sa.email}"
 }
