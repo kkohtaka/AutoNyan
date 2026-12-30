@@ -14,9 +14,10 @@ resource "google_project_iam_member" "reorganization_reporter_firestore" {
   member  = "serviceAccount:${google_service_account.reorganization_reporter.email}"
 }
 
-# IAM binding for PubSub publisher (to publish summary notifications)
-resource "google_project_iam_member" "reorganization_reporter_pubsub_publisher" {
+# Publish summary notifications
+resource "google_pubsub_topic_iam_member" "reorganization_reporter_notification_publisher" {
   project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.reorganization_reporter.email}"
 }
@@ -78,7 +79,7 @@ resource "google_cloudfunctions2_function" "reorganization_reporter" {
 
   depends_on = [
     google_project_iam_member.reorganization_reporter_firestore,
-    google_project_iam_member.reorganization_reporter_pubsub_publisher,
+    google_pubsub_topic_iam_member.reorganization_reporter_notification_publisher,
     google_pubsub_topic.reorganization_report_trigger,
   ]
 }

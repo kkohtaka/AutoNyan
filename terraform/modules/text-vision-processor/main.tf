@@ -5,9 +5,10 @@ resource "google_service_account" "text_vision_processor" {
   description  = "Service account for text-vision-processor Cloud Function"
 }
 
-# IAM binding for PubSub publisher (to publish failure notifications)
-resource "google_project_iam_member" "text_vision_processor_pubsub_publisher" {
+# Publish failure notifications
+resource "google_pubsub_topic_iam_member" "text_vision_processor_notification_publisher" {
   project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.text_vision_processor.email}"
 }

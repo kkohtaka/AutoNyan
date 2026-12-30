@@ -20,9 +20,18 @@ resource "google_project_iam_member" "file_classifier_vertex_ai" {
   member  = "serviceAccount:${google_service_account.file_classifier.email}"
 }
 
-# IAM binding for PubSub publisher (to publish notifications)
-resource "google_project_iam_member" "file_classifier_pubsub_publisher" {
+# Hand classified documents to calendar registration
+resource "google_pubsub_topic_iam_member" "file_classifier_calendar_publisher" {
   project = var.project_id
+  topic   = var.calendar_registrar_topic
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:${google_service_account.file_classifier.email}"
+}
+
+# Publish processing and failure notifications
+resource "google_pubsub_topic_iam_member" "file_classifier_notification_publisher" {
+  project = var.project_id
+  topic   = var.notification_topic_name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.file_classifier.email}"
 }
@@ -86,7 +95,8 @@ resource "google_cloudfunctions2_function" "file_classifier" {
   depends_on = [
     google_project_iam_member.file_classifier_firestore_user,
     google_project_iam_member.file_classifier_vertex_ai,
-    google_project_iam_member.file_classifier_pubsub_publisher,
+    google_pubsub_topic_iam_member.file_classifier_calendar_publisher,
+    google_pubsub_topic_iam_member.file_classifier_notification_publisher,
     google_pubsub_topic.file_classification_trigger,
   ]
 }

@@ -16,9 +16,10 @@ resource "google_project_iam_member" "reclassification_sweeper_firestore" {
   member  = "serviceAccount:${google_service_account.reclassification_sweeper.email}"
 }
 
-# IAM binding for PubSub publisher (to republish documents to the classifier)
-resource "google_project_iam_member" "reclassification_sweeper_pubsub_publisher" {
+# Republish documents to the classifier
+resource "google_pubsub_topic_iam_member" "reclassification_sweeper_classifier_publisher" {
   project = var.project_id
+  topic   = var.file_classifier_trigger_topic
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:${google_service_account.reclassification_sweeper.email}"
 }
@@ -82,7 +83,7 @@ resource "google_cloudfunctions2_function" "reclassification_sweeper" {
 
   depends_on = [
     google_project_iam_member.reclassification_sweeper_firestore,
-    google_project_iam_member.reclassification_sweeper_pubsub_publisher,
+    google_pubsub_topic_iam_member.reclassification_sweeper_classifier_publisher,
     google_pubsub_topic.reclassification_sweep_trigger,
   ]
 }
