@@ -7,19 +7,18 @@ resource "google_pubsub_topic" "doc_process_trigger" {
 
 # Dedicated service account for the document scan preparation function
 # Reaches Google Drive only by impersonating the environment Drive identity
-# Includes permissions for API access, Cloud Storage, and PubSub
+# Includes permissions for Cloud Storage and PubSub
 resource "google_service_account" "doc_processor_sa" {
   account_id   = "${var.environment}-doc-processor-sa"
   display_name = "Document Processor Service Account (${var.environment})"
   description  = "Service account for Google Drive access and Cloud Storage operations"
 }
 
-# IAM binding for Google Cloud Storage access - Document Scan Preparation
-# Grants read/write access to storage objects for the document scan preparation service account
-resource "google_project_iam_member" "doc_processor_storage_access" {
-  project = var.project_id
-  role    = "roles/storage.objectAdmin"
-  member  = "serviceAccount:${google_service_account.doc_processor_sa.email}"
+# Read and write the copied documents, on the one bucket the function uses
+resource "google_storage_bucket_iam_member" "doc_processor_document_storage" {
+  bucket = var.document_storage_bucket_name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.doc_processor_sa.email}"
 }
 
 # IAM binding for PubSub publisher (to publish failure notifications)
