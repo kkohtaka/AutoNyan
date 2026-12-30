@@ -357,9 +357,10 @@ const notificationDispatcherHandler = async (
       logger.warn('Unknown notification operation', { operation });
     }
   } catch (error) {
-    return handleStageFailure(error, {
+    await handleStageFailure(error, {
       context: 'notificationDispatcher',
       label: 'Notification dispatcher',
+      acknowledge: { notification: false },
     });
   }
 };

@@ -18,10 +18,14 @@ export interface AcknowledgingStageFailureOptions extends StageFailureOptions {
    * How a permanent failure is acknowledged. Why the Pub/Sub client is a
    * caller-supplied factory: see the Shared Utilities Pattern in CLAUDE.md.
    */
-  acknowledge: {
-    pubsub: () => PubSub;
-    notification: Omit<FailureNotificationDetails, 'errorMessage'>;
-  };
+  acknowledge:
+    | {
+        pubsub: () => PubSub;
+        notification: Omit<FailureNotificationDetails, 'errorMessage'>;
+      }
+    // For the stage that delivers failure notifications: a notification about
+    // its own failure would come back to it.
+    | { notification: false };
 }
 
 // Overloads, which the core no-redeclare rule does not understand.
@@ -31,10 +35,11 @@ export interface AcknowledgingStageFailureOptions extends StageFailureOptions {
  *
  * The error is always logged. A permanent failure (isPermanentError) is
  * acknowledged when the stage passes `acknowledge`: a failure notification
- * is published and the returned message goes on the handler's "skipped"
- * result, so the delivery is not retried. Every other failure, and every
- * failure of a stage without `acknowledge`, is rethrown wrapped so that the
- * trigger's retry policy delivers the event again.
+ * is published (unless `notification` is false) and the returned message
+ * goes on the handler's "skipped" result, so the delivery is not retried.
+ * Every other failure, and every failure of a stage without `acknowledge`,
+ * is rethrown wrapped so that the trigger's retry policy delivers the event
+ * again.
  * @returns The "skipped" result message of an acknowledged permanent failure
  */
 export async function handleStageFailure(
@@ -58,12 +63,15 @@ export async function handleStageFailure(
       error: errorResponse.error,
     });
 
-    const { stageName, ...subject } = options.acknowledge.notification;
-    await publishFailureNotification(options.acknowledge.pubsub(), {
-      stageName,
-      errorMessage: errorResponse.error,
-      ...subject,
-    });
+    const { acknowledge } = options;
+    if ('pubsub' in acknowledge) {
+      const { stageName, ...subject } = acknowledge.notification;
+      await publishFailureNotification(acknowledge.pubsub(), {
+        stageName,
+        errorMessage: errorResponse.error,
+        ...subject,
+      });
+    }
 
     return `Skipped (permanent failure): ${errorResponse.error}`;
   }

@@ -224,7 +224,9 @@ try {
 // publishFailureNotification, which reads NOTIFICATION_TOPIC, stamps the
 // event ID and swallows a failed publish) and returns the "skipped" message; anything else is logged and rethrown as
 // "<label> failed: ..." so the trigger retries it. A stage with no permanent
-// failures omits `acknowledge`, and every failure is rethrown.
+// failures omits `acknowledge`, and every failure is rethrown. The stage that
+// delivers failure notifications passes `acknowledge: { notification: false }`,
+// which acknowledges a permanent failure without publishing one.
 try {
   // ...
 } catch (error) {
