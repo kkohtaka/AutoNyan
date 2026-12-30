@@ -5,13 +5,6 @@ resource "google_service_account" "text_vision_processor" {
   description  = "Service account for text-vision-processor Cloud Function"
 }
 
-# IAM binding for Vision API access
-resource "google_project_iam_member" "text_vision_processor_vision" {
-  project = var.project_id
-  role    = "roles/ml.developer"
-  member  = "serviceAccount:${google_service_account.text_vision_processor.email}"
-}
-
 # IAM binding for PubSub publisher (to publish failure notifications)
 resource "google_project_iam_member" "text_vision_processor_pubsub_publisher" {
   project = var.project_id

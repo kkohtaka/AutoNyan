@@ -22,14 +22,6 @@ resource "google_project_iam_member" "doc_processor_storage_access" {
   member  = "serviceAccount:${google_service_account.doc_processor_sa.email}"
 }
 
-# IAM binding for Google API service usage - Document Scan Preparation
-# Allows the document scan preparation service account to consume Google Cloud APIs
-resource "google_project_iam_member" "doc_processor_service_usage" {
-  project = var.project_id
-  role    = "roles/serviceusage.serviceUsageConsumer"
-  member  = "serviceAccount:${google_service_account.doc_processor_sa.email}"
-}
-
 # IAM binding for PubSub publisher (to publish failure notifications)
 resource "google_project_iam_member" "doc_processor_pubsub_publisher" {
   project = var.project_id

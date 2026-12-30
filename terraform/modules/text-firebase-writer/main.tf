@@ -5,10 +5,11 @@ resource "google_service_account" "text_firebase_writer" {
   description  = "Service account for text-firebase-writer Cloud Function"
 }
 
-# IAM binding for Firestore access
-resource "google_project_iam_member" "text_firebase_writer_firestore" {
+# Read and write Firestore documents; datastore.user covers every document
+# read and write the function makes, without database administration.
+resource "google_project_iam_member" "text_firebase_writer_firestore_user" {
   project = var.project_id
-  role    = "roles/datastore.owner"
+  role    = "roles/datastore.user"
   member  = "serviceAccount:${google_service_account.text_firebase_writer.email}"
 }
 

@@ -5,10 +5,11 @@ resource "google_service_account" "file_classifier" {
   description  = "Service account for file-classifier Cloud Function"
 }
 
-# IAM binding for Firestore access (read and write)
-resource "google_project_iam_member" "file_classifier_firestore" {
+# Read and write Firestore documents; datastore.user covers every document
+# read and write the function makes, without database administration.
+resource "google_project_iam_member" "file_classifier_firestore_user" {
   project = var.project_id
-  role    = "roles/datastore.owner"
+  role    = "roles/datastore.user"
   member  = "serviceAccount:${google_service_account.file_classifier.email}"
 }
 
@@ -83,7 +84,7 @@ resource "google_cloudfunctions2_function" "file_classifier" {
   }
 
   depends_on = [
-    google_project_iam_member.file_classifier_firestore,
+    google_project_iam_member.file_classifier_firestore_user,
     google_project_iam_member.file_classifier_vertex_ai,
     google_project_iam_member.file_classifier_pubsub_publisher,
     google_pubsub_topic.file_classification_trigger,

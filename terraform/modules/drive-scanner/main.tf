@@ -15,22 +15,6 @@ resource "google_service_account" "drive_scanner_sa" {
 }
 
 # IAM binding for Google Cloud Storage access - Folder Scanner
-# Grants read access to storage objects for the folder scanner service account
-resource "google_project_iam_member" "storage_access" {
-  project = var.project_id
-  role    = "roles/storage.objectViewer"
-  member  = "serviceAccount:${google_service_account.drive_scanner_sa.email}"
-}
-
-# IAM binding for Google API service usage
-# Allows the service account to consume Google Cloud APIs
-# Required for accessing Drive API and other Google services
-resource "google_project_iam_member" "service_usage" {
-  project = var.project_id
-  role    = "roles/serviceusage.serviceUsageConsumer"
-  member  = "serviceAccount:${google_service_account.drive_scanner_sa.email}"
-}
-
 # IAM binding for PubSub message publishing
 # Grants permission to publish messages to PubSub topics
 # Essential for the scanner to queue documents for classification
