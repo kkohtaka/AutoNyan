@@ -4,14 +4,13 @@ import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
   createDriveAuth,
-  getProjectId,
   handleStageFailure,
   logger,
   parsePubSubEvent,
   PermanentError,
   validateRequiredFields,
   withEventContext,
-  requireEnvironment,
+  requireEnv,
 } from 'autonyan-shared';
 import { createHash } from 'crypto';
 import { google } from 'googleapis';
@@ -59,9 +58,7 @@ const docProcessorHandler = async (
 
     // Initialize Cloud Storage client
     const storage = new Storage();
-    const projectId = getProjectId();
-    const environment = requireEnvironment();
-    const bucketName = `${projectId}-${environment}-document-storage`;
+    const bucketName = requireEnv('DOCUMENT_STORAGE_BUCKET');
     const bucket = storage.bucket(bucketName);
 
     // Get file metadata from Google Drive

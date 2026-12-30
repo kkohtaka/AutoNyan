@@ -275,6 +275,7 @@ module "doc_processor" {
   environment                          = var.environment
   region                               = var.region
   function_bucket_name                 = google_storage_bucket.function_bucket.name
+  document_storage_bucket_name         = google_storage_bucket.document_storage.name
   drive_identity_service_account_name  = module.drive_access.writer_service_account_name
   drive_identity_service_account_email = module.drive_access.writer_service_account_email
   notification_topic_name              = module.notification_dispatcher.topic_name

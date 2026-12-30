@@ -18,6 +18,11 @@ variable "function_bucket_name" {
   type        = string
 }
 
+variable "document_storage_bucket_name" {
+  description = "Name of the bucket the function copies Drive documents into"
+  type        = string
+}
+
 variable "notification_topic_name" {
   description = "Name of the PubSub topic for notification messages"
   type        = string

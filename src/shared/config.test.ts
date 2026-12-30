@@ -3,7 +3,6 @@ import {
   getFirestoreDatabaseId,
   isPermanentError,
   requireEnv,
-  requireEnvironment,
   requireEnvs,
   ValidationError,
 } from './index';
@@ -70,22 +69,6 @@ describe('config', () => {
       expect(() => requireEnvs('VAR_A', 'VAR_B')).toThrow(
         new ConfigurationError(
           'Missing required environment variables: VAR_A or VAR_B'
-        )
-      );
-    });
-  });
-
-  describe('requireEnvironment', () => {
-    it('returns ENVIRONMENT', () => {
-      process.env.ENVIRONMENT = 'staging';
-      expect(requireEnvironment()).toBe('staging');
-    });
-
-    it('throws when ENVIRONMENT is unset', () => {
-      delete process.env.ENVIRONMENT;
-      expect(() => requireEnvironment()).toThrow(
-        new ConfigurationError(
-          'ENVIRONMENT environment variable is required but not set'
         )
       );
     });

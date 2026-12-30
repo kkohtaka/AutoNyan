@@ -80,8 +80,8 @@ resource "google_cloudfunctions2_function" "calendar_registrar" {
     # Calendar insert, so this stage runs longer than the other AI stages.
     timeout_seconds = 540
     environment_variables = {
-      PROJECT_ID  = var.project_id
-      ENVIRONMENT = var.environment
+      PROJECT_ID              = var.project_id
+      DOCUMENT_STORAGE_BUCKET = var.document_storage_bucket_name
       # The single place the category-to-calendar mapping is declared; upstream
       # stages stay unaware of calendars.
       CALENDAR_CATEGORY_CALENDARS                  = jsonencode(var.category_calendars)

@@ -46,7 +46,8 @@ describe('docProcessor', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.PROJECT_ID = 'test-project';
-    process.env.ENVIRONMENT = 'staging';
+    process.env.DOCUMENT_STORAGE_BUCKET =
+      'test-project-staging-document-storage';
     // eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
     const { google } = require('googleapis');
     mockDrive = google.drive();
@@ -65,7 +66,7 @@ describe('docProcessor', () => {
 
   afterEach(() => {
     delete process.env.PROJECT_ID;
-    delete process.env.ENVIRONMENT;
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
     delete process.env.NOTIFICATION_TOPIC;
   });
 
@@ -350,8 +351,8 @@ describe('docProcessor', () => {
     expect(result.skipped).toBe(true);
   });
 
-  test('should throw (retry) when ENVIRONMENT is not set', async () => {
-    delete process.env.ENVIRONMENT;
+  test('should throw (retry) when DOCUMENT_STORAGE_BUCKET is not set', async () => {
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
 
     const cloudEvent: CloudEvent<MessagePublishedData> = {
       id: 'test-event-id',
@@ -365,7 +366,7 @@ describe('docProcessor', () => {
     };
 
     await expect(docProcessor(cloudEvent)).rejects.toThrow(
-      'ENVIRONMENT environment variable is required'
+      'Missing required environment variable: DOCUMENT_STORAGE_BUCKET'
     );
   });
 

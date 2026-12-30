@@ -63,9 +63,9 @@ resource "google_cloudfunctions2_function" "text_vision_processor" {
     available_memory   = "1Gi"
     timeout_seconds    = 540
     environment_variables = {
-      PROJECT_ID         = var.project_id
-      ENVIRONMENT        = var.environment
-      NOTIFICATION_TOPIC = var.notification_topic_name
+      PROJECT_ID            = var.project_id
+      VISION_RESULTS_BUCKET = var.vision_results_bucket_name
+      NOTIFICATION_TOPIC    = var.notification_topic_name
     }
     service_account_email = google_service_account.text_vision_processor.email
   }

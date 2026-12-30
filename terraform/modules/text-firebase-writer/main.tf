@@ -66,11 +66,11 @@ resource "google_cloudfunctions2_function" "text_firebase_writer" {
     available_cpu    = "1"
     timeout_seconds  = 300
     environment_variables = {
-      PROJECT_ID            = var.project_id
-      ENVIRONMENT           = var.environment
-      FILE_CLASSIFIER_TOPIC = var.file_classifier_trigger_topic
-      FIRESTORE_DATABASE_ID = var.environment
-      NOTIFICATION_TOPIC    = var.notification_topic_name
+      PROJECT_ID              = var.project_id
+      DOCUMENT_STORAGE_BUCKET = var.document_storage_bucket_name
+      FILE_CLASSIFIER_TOPIC   = var.file_classifier_trigger_topic
+      FIRESTORE_DATABASE_ID   = var.environment
+      NOTIFICATION_TOPIC      = var.notification_topic_name
     }
     service_account_email = google_service_account.text_firebase_writer.email
   }

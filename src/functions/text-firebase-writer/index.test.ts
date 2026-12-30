@@ -54,7 +54,8 @@ describe('textFirebaseWriter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.PROJECT_ID = 'test-project';
-    process.env.ENVIRONMENT = 'staging';
+    process.env.DOCUMENT_STORAGE_BUCKET =
+      'test-project-staging-document-storage';
     process.env.FILE_CLASSIFIER_TOPIC = 'file-classification-trigger';
     mockCreate.mockResolvedValue(undefined);
     mockPublishMessage.mockResolvedValue('message-id-1');
@@ -62,7 +63,7 @@ describe('textFirebaseWriter', () => {
 
   afterEach(() => {
     delete process.env.PROJECT_ID;
-    delete process.env.ENVIRONMENT;
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
     delete process.env.FILE_CLASSIFIER_TOPIC;
     delete process.env.CALENDAR_REGISTRAR_TOPIC;
     delete process.env.NOTIFICATION_TOPIC;
@@ -417,13 +418,13 @@ describe('textFirebaseWriter', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('should retry, not drop, when PROJECT_ID environment variable is missing', async () => {
-    delete process.env.PROJECT_ID;
+  it('should retry when DOCUMENT_STORAGE_BUCKET is missing', async () => {
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
 
     const cloudEvent = createCloudEvent({});
 
     await expect(textFirebaseWriter(cloudEvent.data!)).rejects.toThrow(
-      'PROJECT_ID environment variable is required'
+      'Missing required environment variable: DOCUMENT_STORAGE_BUCKET'
     );
   });
 

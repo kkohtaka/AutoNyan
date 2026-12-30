@@ -114,7 +114,8 @@ describe('calendarRegistrar', () => {
     sourceDocument.loadSourceDocument.mockResolvedValue(null);
 
     process.env.PROJECT_ID = 'test-project';
-    process.env.ENVIRONMENT = 'staging';
+    process.env.DOCUMENT_STORAGE_BUCKET =
+      'test-project-staging-document-storage';
     process.env.NOTIFICATION_TOPIC = 'notification-topic';
     process.env.CALENDAR_CATEGORY_CALENDARS = JSON.stringify([
       { category: MAPPED_CATEGORY, calendar_id: CALENDAR_ID },
@@ -123,7 +124,7 @@ describe('calendarRegistrar', () => {
 
   afterEach(() => {
     delete process.env.PROJECT_ID;
-    delete process.env.ENVIRONMENT;
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
     delete process.env.NOTIFICATION_TOPIC;
     delete process.env.CALENDAR_CATEGORY_CALENDARS;
     delete process.env.CALENDAR_CLASSIFICATION_CONFIDENCE_THRESHOLD;
@@ -234,6 +235,18 @@ describe('calendarRegistrar', () => {
       'documents/abc123'
     );
     expect(extraction.extractEventsWithGemini.mock.calls[0][4]).toBe(pdf);
+  });
+
+  it('should retry when DOCUMENT_STORAGE_BUCKET is missing for a source object', async () => {
+    delete process.env.DOCUMENT_STORAGE_BUCKET;
+
+    await expect(
+      calendarRegistrar(
+        createPubSubEvent({ ...baseMessage, objectName: 'documents/abc123' })
+      )
+    ).rejects.toThrow(
+      /Calendar registration failed: Missing required environment variable: DOCUMENT_STORAGE_BUCKET/
+    );
   });
 
   it('should extract from the text alone when the message has no source object', async () => {

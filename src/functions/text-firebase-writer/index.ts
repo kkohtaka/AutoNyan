@@ -3,7 +3,6 @@ import { PubSub } from '@google-cloud/pubsub';
 import { Storage } from '@google-cloud/storage';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
-  getProjectId,
   handleStageFailure,
   logger,
   parseStorageEvent,
@@ -11,7 +10,7 @@ import {
   withEventContext,
   EXTRACTED_TEXTS_COLLECTION,
   getFirestoreDatabaseId,
-  requireEnvironment,
+  requireEnv,
   ClassificationRequest,
   ExtractedTextFields,
   Operation,
@@ -115,10 +114,7 @@ const textFirebaseWriterHandler = async (
     }
     const contentHash = hashMatch[1];
 
-    const projectId = getProjectId();
-    const environment = requireEnvironment();
-
-    const documentBucket = `${projectId}-${environment}-document-storage`;
+    const documentBucket = requireEnv('DOCUMENT_STORAGE_BUCKET');
     const originalObjectName = `documents/${contentHash}`;
 
     const [originalMetadata] = await storage
