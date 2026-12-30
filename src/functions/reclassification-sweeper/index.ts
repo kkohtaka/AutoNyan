@@ -5,8 +5,8 @@ import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePubl
 import {
   categoryFolderSetHash,
   createDriveAuth,
-  createErrorResponse,
   EXTRACTED_TEXTS_COLLECTION,
+  handleStageFailure,
   listCategoryTree,
   logger,
   withEventContext,
@@ -251,15 +251,12 @@ const reclassificationSweeperHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'reclassificationSweeper');
-
-    logger.error('Re-classification sweep error', { error: errorResponse });
-
     // Unlike the event-driven stages, this one has no permanent-failure ACK
     // path: it parses no message body, so none of the error types
     // isPermanentError recognises can arise here. Every failure is retried.
-    throw new Error(`Re-classification sweep failed: ${errorResponse.error}`, {
-      cause: error,
+    return handleStageFailure(error, {
+      context: 'reclassificationSweeper',
+      label: 'Re-classification sweep',
     });
   }
 };

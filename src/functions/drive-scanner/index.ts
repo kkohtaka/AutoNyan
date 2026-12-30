@@ -4,11 +4,9 @@ import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
   createDriveAuth,
-  createErrorResponse,
-  isPermanentError,
+  handleStageFailure,
   logger,
   parsePubSubEvent,
-  publishFailureNotification,
   validateRequiredFields,
   withEventContext,
 } from 'autonyan-shared';
@@ -218,37 +216,27 @@ const driveScannerHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'driveScanner');
-
-    logger.error('Drive document scanner error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'drive-scanner',
-        errorMessage: errorResponse.error,
-        folderId: parsedFolderId,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        filesFound: 0,
-        files: [],
-        publishedMessages: 0,
-        skippedMessages: 0,
-        topicName: process.env.DOC_PROCESS_TRIGGER_TOPIC || null,
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(`Drive document scanner failed: ${errorResponse.error}`, {
-      cause: error,
+    const message = await handleStageFailure(error, {
+      context: 'driveScanner',
+      label: 'Drive document scanner',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'drive-scanner',
+          folderId: parsedFolderId,
+        },
+      },
     });
+
+    return {
+      message,
+      filesFound: 0,
+      files: [],
+      publishedMessages: 0,
+      skippedMessages: 0,
+      topicName: process.env.DOC_PROCESS_TRIGGER_TOPIC || null,
+      skipped: true,
+    };
   }
 };
 

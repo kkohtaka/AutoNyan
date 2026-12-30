@@ -3,13 +3,11 @@ import { ImageAnnotatorClient } from '@google-cloud/vision';
 import { PubSub } from '@google-cloud/pubsub';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
-  createErrorResponse,
   getProjectId,
-  isPermanentError,
+  handleStageFailure,
   logger,
   parseStorageEvent,
   PermanentError,
-  publishFailureNotification,
   withEventContext,
 } from 'autonyan-shared';
 
@@ -475,37 +473,27 @@ const textVisionProcessorHandler = async (
 
     return result_obj;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'textVisionProcessor');
-
-    logger.error('Vision API processing error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'text-vision-processor',
-        errorMessage: errorResponse.error,
-        fileId: originalFileId,
-        fileName: originalFileName,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        objectName: '',
-        outputBucket: '',
-        outputPath: '',
-        operationId: 'skipped',
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(`Vision API processing failed: ${errorResponse.error}`, {
-      cause: error,
+    const message = await handleStageFailure(error, {
+      context: 'textVisionProcessor',
+      label: 'Vision API processing',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'text-vision-processor',
+          fileId: originalFileId,
+          fileName: originalFileName,
+        },
+      },
     });
+
+    return {
+      message,
+      objectName: '',
+      outputBucket: '',
+      outputPath: '',
+      operationId: 'skipped',
+      skipped: true,
+    };
   }
 };
 

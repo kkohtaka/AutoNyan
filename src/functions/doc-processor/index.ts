@@ -4,13 +4,11 @@ import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
   createDriveAuth,
-  createErrorResponse,
   getProjectId,
-  isPermanentError,
+  handleStageFailure,
   logger,
   parsePubSubEvent,
   PermanentError,
-  publishFailureNotification,
   validateRequiredFields,
   withEventContext,
 } from 'autonyan-shared';
@@ -167,41 +165,28 @@ const docProcessorHandler = async (
 
     return result;
   } catch (error) {
-    const errorResponse = createErrorResponse(error, 'docProcessor');
+    const message = await handleStageFailure(error, {
+      context: 'docProcessor',
+      label: 'Document scan preparation',
+      acknowledge: {
+        pubsub: () => new PubSub(),
+        notification: {
+          stageName: 'doc-processor',
+          fileId: parsedFileId,
+        },
+      },
+    });
 
-    logger.error('Document scan preparation error', { error: errorResponse });
-
-    // Permanent failures: ACK (do not retry) to avoid repeated billable calls.
-    if (isPermanentError(error)) {
-      logger.warn('Skipping message (permanent failure, not retrying)', {
-        error: errorResponse.error,
-      });
-
-      await publishFailureNotification(new PubSub(), {
-        stageName: 'doc-processor',
-        errorMessage: errorResponse.error,
-        fileId: parsedFileId,
-      });
-
-      return {
-        message: `Skipped (permanent failure): ${errorResponse.error}`,
-        fileId: '',
-        fileName: '',
-        bucketName: '',
-        objectName: '',
-        contentType: '',
-        size: 0,
-        skipped: true,
-      };
-    }
-
-    // Transient failures: throw so RETRY_POLICY_RETRY retries the message.
-    throw new Error(
-      `Document scan preparation failed: ${errorResponse.error}`,
-      {
-        cause: error,
-      }
-    );
+    return {
+      message,
+      fileId: '',
+      fileName: '',
+      bucketName: '',
+      objectName: '',
+      contentType: '',
+      size: 0,
+      skipped: true,
+    };
   }
 };
 

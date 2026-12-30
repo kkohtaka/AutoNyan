@@ -200,6 +200,7 @@ import {
   parsePubSubEvent,
   validateRequiredFields,
   createErrorResponse,
+  handleStageFailure,
   ValidationError,
   ParameterParsingError,
 } from 'autonyan-shared';
@@ -217,15 +218,29 @@ try {
   throw createErrorResponse('Operation failed', error);
 }
 
-// Publish a failure notification for a permanent failure. The helper reads
-// NOTIFICATION_TOPIC, stamps the current event ID on the message, and
-// swallows publish errors with a warning; the Pub/Sub client is the caller's
-// because the shared code is copied into every function at build time.
-await publishFailureNotification(new PubSub(), {
-  stageName: 'my-function',
-  errorMessage: errorResponse.error,
-  fileId,
-});
+// End every handler's catch block with handleStageFailure, which holds the
+// pipeline's retry contract in one place. With `acknowledge`, a permanent
+// failure (isPermanentError) publishes a failure notification (through
+// publishFailureNotification, which reads NOTIFICATION_TOPIC, stamps the
+// event ID and swallows a failed publish) and returns the "skipped" message; anything else is logged and rethrown as
+// "<label> failed: ..." so the trigger retries it. A stage with no permanent
+// failures omits `acknowledge`, and every failure is rethrown.
+try {
+  // ...
+} catch (error) {
+  const message = await handleStageFailure(error, {
+    context: 'myFunction',
+    label: 'My function',
+    acknowledge: {
+      // A factory, so only a permanent failure constructs a client; the
+      // client is the caller's because the shared code is copied into every
+      // function at build time.
+      pubsub: () => new PubSub(),
+      notification: { stageName: 'my-function', fileId },
+    },
+  });
+  return { message, /* the handler's zeroed result */ skipped: true };
+}
 ```
 
 ### Testing Pattern
