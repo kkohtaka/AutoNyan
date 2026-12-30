@@ -14,7 +14,6 @@ resource "google_service_account" "drive_scanner_sa" {
   description  = "Service account for Google Drive access via folder sharing and PubSub publishing"
 }
 
-# IAM binding for Google Cloud Storage access - Folder Scanner
 # IAM binding for PubSub message publishing
 # Grants permission to publish messages to PubSub topics
 # Essential for the scanner to queue documents for classification
