@@ -97,3 +97,43 @@ export async function moveFileInDrive(
     supportsAllDrives: true,
   });
 }
+
+/**
+ * Folders a file currently sits in
+ * @param auth Drive identity credentials
+ * @param fileId File ID
+ * @returns The file's parent folder IDs
+ */
+export async function getFileParents(
+  auth: DriveAuth,
+  fileId: string
+): Promise<string[]> {
+  const drive = google.drive({ version: 'v3', auth });
+  const file = await drive.files.get({
+    fileId,
+    fields: 'parents',
+    supportsAllDrives: true,
+  });
+  return file.data.parents ?? [];
+}
+
+/**
+ * Whether a failed Drive call may succeed when tried again: rate limiting,
+ * a server error, or no HTTP answer at all (a network failure). Any other
+ * HTTP status, such as the 403 of a missing role, will not resolve itself.
+ * @param error What the Drive client threw
+ * @returns true for a failure worth retrying
+ */
+export function isTransientDriveError(error: unknown): boolean {
+  const candidate = error as {
+    status?: unknown;
+    code?: unknown;
+    response?: { status?: unknown };
+  } | null;
+  const status = [
+    candidate?.response?.status,
+    candidate?.status,
+    candidate?.code,
+  ].find((value): value is number => typeof value === 'number');
+  return status === undefined || status === 429 || status >= 500;
+}

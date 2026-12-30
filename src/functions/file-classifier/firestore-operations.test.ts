@@ -1,5 +1,6 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore';
 import {
+  readStoredDocument,
   recordOrganizationHistory,
   recordReorganizationOutcome,
   updateDocumentWithClassification,
@@ -14,6 +15,30 @@ describe('firestore-operations', () => {
     jest.clearAllMocks();
     mockUpdate.mockResolvedValue(undefined);
     mockDoc.mockReturnValue({ update: mockUpdate });
+  });
+
+  describe('readStoredDocument', () => {
+    it('should return the stored fields', async () => {
+      const mockGet = jest
+        .fn()
+        .mockResolvedValue({ data: () => ({ classifiedAt: 'then' }) });
+      mockDoc.mockReturnValue({ get: mockGet });
+
+      await expect(
+        readStoredDocument(firestore, 'extracted_texts/doc123')
+      ).resolves.toEqual({ classifiedAt: 'then' });
+      expect(mockDoc).toHaveBeenCalledWith('extracted_texts/doc123');
+    });
+
+    it('should return undefined for a document that does not exist', async () => {
+      mockDoc.mockReturnValue({
+        get: jest.fn().mockResolvedValue({ data: () => undefined }),
+      });
+
+      await expect(
+        readStoredDocument(firestore, 'extracted_texts/missing')
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe('updateDocumentWithClassification', () => {

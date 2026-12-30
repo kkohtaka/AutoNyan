@@ -1,6 +1,11 @@
 import { DriveAuth } from 'autonyan-shared';
 import { google } from 'googleapis';
-import { listFileNamesInFolder, moveFileInDrive } from './drive-operations';
+import {
+  getFileParents,
+  isTransientDriveError,
+  listFileNamesInFolder,
+  moveFileInDrive,
+} from './drive-operations';
 
 jest.mock('googleapis', () => ({
   google: {
@@ -162,5 +167,62 @@ describe('moveFileInDrive', () => {
         removeParents: undefined,
       })
     );
+  });
+});
+
+describe('getFileParents', () => {
+  const mockGet = jest.fn();
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGoogle.drive.mockReturnValue({ files: { get: mockGet } } as never);
+  });
+
+  it('should return the folders the file sits in', async () => {
+    mockGet.mockResolvedValue({ data: { parents: ['folder-a'] } });
+
+    await expect(getFileParents({} as DriveAuth, 'file-1')).resolves.toEqual([
+      'folder-a',
+    ]);
+    expect(mockGet).toHaveBeenCalledWith({
+      fileId: 'file-1',
+      fields: 'parents',
+      supportsAllDrives: true,
+    });
+  });
+
+  it('should return no folders when Drive reports none', async () => {
+    mockGet.mockResolvedValue({ data: {} });
+
+    await expect(getFileParents({} as DriveAuth, 'file-1')).resolves.toEqual(
+      []
+    );
+  });
+});
+
+describe('isTransientDriveError', () => {
+  const withCode = (code: unknown) =>
+    Object.assign(new Error('drive error'), { code });
+
+  it.each([429, 500, 503])('should retry HTTP %d', (status) => {
+    expect(isTransientDriveError(withCode(status))).toBe(true);
+  });
+
+  it.each([400, 403, 404])('should not retry HTTP %d', (status) => {
+    expect(isTransientDriveError(withCode(status))).toBe(false);
+  });
+
+  it('should read the status from the response when the code is not a number', () => {
+    const error = Object.assign(new Error('Forbidden'), {
+      code: 'ERR_BAD_REQUEST',
+      response: { status: 403 },
+    });
+
+    expect(isTransientDriveError(error)).toBe(false);
+  });
+
+  it('should retry a failure without an HTTP answer', () => {
+    expect(isTransientDriveError(withCode('ECONNRESET'))).toBe(true);
+    expect(isTransientDriveError(new Error('socket hang up'))).toBe(true);
   });
 });
