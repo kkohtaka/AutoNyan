@@ -5,6 +5,8 @@ import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePubl
 import {
   categoryFolderSetHash,
   createDriveAuth,
+  DriveAuth,
+  ExtractedTextDocument,
   folderOrganizationFingerprint,
   formatCategoryPath,
   getProjectId,
@@ -27,8 +29,16 @@ import {
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 import { classifyWithGemini, ClassificationResult } from './classification';
-import { listFileNamesInFolder, moveFileInDrive } from './drive-operations';
-import { updateDocumentWithClassification } from './firestore-operations';
+import {
+  getFileParents,
+  isTransientDriveError,
+  listFileNamesInFolder,
+  moveFileInDrive,
+} from './drive-operations';
+import {
+  readStoredDocument,
+  updateDocumentWithClassification,
+} from './firestore-operations';
 import { PageInfo } from './partial-input';
 import { generateFileName, resolveRenamedFileName } from './rename';
 import { reorganizeDocument } from './reorganization';
@@ -39,7 +49,22 @@ interface Result {
   confidence: number;
   fileId: string;
   fileName: string;
+  fileMoved?: boolean;
   skipped?: boolean;
+}
+
+// Where a classified document goes, and what its success notification says.
+interface FilingDecision {
+  targetFolderId: string;
+  targetFolderName: string;
+  renamedFileName: string | null;
+  // A re-classification that again matched no category: the file stays put.
+  stillUncategorized: boolean;
+  category: string | null;
+  categoryPath: string[] | null;
+  confidence: number;
+  reasoning: string;
+  summary: string;
 }
 
 /**
@@ -157,6 +182,23 @@ const fileClassifierHandler = async (
       return result;
     }
 
+    const firestore = new Firestore({
+      databaseId: getFirestoreDatabaseId(),
+    });
+    const documentPath = `${EXTRACTED_TEXTS_COLLECTION}/${eventData.firestoreDocId}`;
+
+    // A redelivery of a request this stage already classified against the
+    // same category folders would classify (billable) and notify again. The
+    // sweeper republishes only after the folders changed, so it never matches.
+    const stored = await readStoredDocument(firestore, documentPath);
+    if (
+      stored?.classifiedAt &&
+      stored.categoryFolderSetHash === folderSetHash &&
+      stored.categoryFolderId
+    ) {
+      return await finishStoredClassification(auth, eventData, stored);
+    }
+
     logger.info('Classifying document with Gemini AI', { pageInfo });
     const classification = await classifyWithGemini(
       projectId,
@@ -227,12 +269,7 @@ const fileClassifierHandler = async (
     }
 
     // Store the classification before moving the file, so a failed Drive move
-    // does not lose it.
-    const firestore = new Firestore({
-      databaseId: getFirestoreDatabaseId(),
-    });
-    const documentPath = `${EXTRACTED_TEXTS_COLLECTION}/${eventData.firestoreDocId}`;
-
+    // does not lose it: its redelivery finishes the move from what is stored.
     logger.info('Updating Firestore document', { documentPath });
 
     await updateDocumentWithClassification(firestore, documentPath, {
@@ -277,81 +314,17 @@ const fileClassifierHandler = async (
     const stillUncategorized =
       eventData.reclassification === true && !classification.categoryFolderId;
 
-    // Move (and rename) file in Google Drive AFTER Firestore update
-    // If move fails, classification is still considered successful (Firestore is already updated)
-    let fileMoved = false;
-    if (stillUncategorized) {
-      logger.info(
-        'Re-classification found no category, leaving file in place',
-        {
-          fileId: eventData.fileId,
-        }
-      );
-    } else {
-      try {
-        logger.info('Moving file to folder', {
-          targetFolderName,
-          targetFolderId,
-          renamedFileName,
-        });
-        await moveFileInDrive(
-          auth,
-          eventData.fileId,
-          targetFolderId,
-          renamedFileName ?? undefined
-        );
-        fileMoved = true;
-        logger.info('File moved successfully');
-      } catch (moveError) {
-        // Non-fatal: classification is already saved to Firestore.
-        logger.warn(
-          'Failed to move file in Drive (classification still saved)',
-          { error: moveError }
-        );
-      }
-    }
-
-    // Publish success notification (non-fatal) AFTER the Drive move, so the
-    // email never reports a name the file does not actually have: the rename
-    // only takes effect as part of the move.
-    const notificationTopicName = process.env.NOTIFICATION_TOPIC;
-    if (notificationTopicName && !stillUncategorized) {
-      try {
-        const renameApplied = fileMoved && renamedFileName !== null;
-        const pubsub = new PubSub();
-        const notificationData: SuccessNotification = {
-          firestoreDocId: eventData.firestoreDocId,
-          fileId: eventData.fileId,
-          fileName:
-            renameApplied && renamedFileName !== null
-              ? renamedFileName
-              : eventData.fileName,
-          // Only set when the file was actually renamed; the dispatcher treats
-          // its absence as "kept the original name".
-          ...(renameApplied ? { originalFileName: eventData.fileName } : {}),
-          category: classification.categoryName,
-          ...(classification.categoryPath
-            ? { categoryPath: classification.categoryPath }
-            : {}),
-          confidence: classification.confidence,
-          reasoning: classification.reasoning,
-          summary: classification.summary,
-          destinationFolderId: targetFolderId,
-          ...(eventData.reclassification ? { reclassified: true } : {}),
-        };
-        await pubsub.topic(notificationTopicName).publishMessage({
-          json: notificationData,
-          attributes: {
-            operation: Operation.SuccessNotification,
-            fileId: eventData.fileId,
-          },
-        });
-      } catch (notifyError) {
-        logger.warn('Failed to publish success notification', {
-          error: notifyError,
-        });
-      }
-    }
+    const fileMoved = await fileAndNotify(auth, eventData, {
+      targetFolderId,
+      targetFolderName,
+      renamedFileName,
+      stillUncategorized,
+      category: classification.categoryName,
+      categoryPath: classification.categoryPath,
+      confidence: classification.confidence,
+      reasoning: classification.reasoning,
+      summary: classification.summary,
+    });
 
     const result = {
       message: stillUncategorized
@@ -432,4 +405,160 @@ async function publishCalendarRegistration(
       error: publishError,
     });
   }
+}
+
+/**
+ * Move (and rename) the file to where its classification put it, then
+ * publish the success notification
+ *
+ * A transient Drive failure is rethrown so the event is retried; the
+ * redelivery finds the stored classification and finishes the move through
+ * finishStoredClassification. Any other move failure leaves the file where it
+ * is and is reported under its original name.
+ * @returns Whether the file was moved
+ */
+async function fileAndNotify(
+  auth: DriveAuth,
+  eventData: ClassificationRequest,
+  decision: FilingDecision
+): Promise<boolean> {
+  let fileMoved = false;
+  if (decision.stillUncategorized) {
+    logger.info('Re-classification found no category, leaving file in place', {
+      fileId: eventData.fileId,
+    });
+  } else {
+    try {
+      logger.info('Moving file to folder', {
+        targetFolderName: decision.targetFolderName,
+        targetFolderId: decision.targetFolderId,
+        renamedFileName: decision.renamedFileName,
+      });
+      await moveFileInDrive(
+        auth,
+        eventData.fileId,
+        decision.targetFolderId,
+        decision.renamedFileName ?? undefined
+      );
+      fileMoved = true;
+      logger.info('File moved successfully');
+    } catch (moveError) {
+      if (isTransientDriveError(moveError)) {
+        throw moveError;
+      }
+      // Classification is already saved to Firestore.
+      logger.warn('Failed to move file in Drive (classification still saved)', {
+        error: moveError,
+      });
+    }
+  }
+
+  // Published after the Drive move, so the email never reports a name the
+  // file does not actually have: the rename only takes effect with the move.
+  const notificationTopicName = process.env.NOTIFICATION_TOPIC;
+  if (notificationTopicName && !decision.stillUncategorized) {
+    try {
+      const renamedFileName = fileMoved ? decision.renamedFileName : null;
+      const pubsub = new PubSub();
+      const notificationData: SuccessNotification = {
+        firestoreDocId: eventData.firestoreDocId,
+        fileId: eventData.fileId,
+        fileName: renamedFileName ?? eventData.fileName,
+        // Only set when the file was actually renamed; the dispatcher treats
+        // its absence as "kept the original name".
+        ...(renamedFileName !== null
+          ? { originalFileName: eventData.fileName }
+          : {}),
+        category: decision.category,
+        ...(decision.categoryPath
+          ? { categoryPath: decision.categoryPath }
+          : {}),
+        confidence: decision.confidence,
+        reasoning: decision.reasoning,
+        summary: decision.summary,
+        destinationFolderId: decision.targetFolderId,
+        ...(eventData.reclassification ? { reclassified: true } : {}),
+      };
+      await pubsub.topic(notificationTopicName).publishMessage({
+        json: notificationData,
+        attributes: {
+          operation: Operation.SuccessNotification,
+          fileId: eventData.fileId,
+        },
+      });
+    } catch (notifyError) {
+      logger.warn('Failed to publish success notification', {
+        error: notifyError,
+      });
+    }
+  }
+
+  return fileMoved;
+}
+
+/**
+ * Handle a redelivery of a document already classified against the current
+ * category folders, without classifying it again
+ *
+ * A file already in its stored folder means the delivery was handled: it is
+ * skipped with no notification. Otherwise the earlier attempt stopped at the
+ * Drive move, and the move is finished from the stored classification. The
+ * calendar request was published before that move and is not sent again.
+ */
+async function finishStoredClassification(
+  auth: DriveAuth,
+  eventData: ClassificationRequest,
+  stored: ExtractedTextDocument
+): Promise<Result> {
+  const targetFolderId = stored.categoryFolderId!;
+  const category = stored.category ?? null;
+  const confidence = stored.classificationConfidence ?? 0;
+
+  const parents = await getFileParents(auth, eventData.fileId);
+  if (parents.includes(targetFolderId)) {
+    logger.info('Document already classified and filed, skipping redelivery', {
+      fileId: eventData.fileId,
+      targetFolderId,
+    });
+    return {
+      message: `Skipped (already classified): ${eventData.fileName}`,
+      category,
+      confidence,
+      fileId: eventData.fileId,
+      fileName: eventData.fileName,
+      skipped: true,
+    };
+  }
+
+  logger.info('Document already classified but not filed, finishing the move', {
+    fileId: eventData.fileId,
+    targetFolderId,
+  });
+  const categoryPath = stored.categoryPath ?? null;
+  const fileMoved = await fileAndNotify(auth, eventData, {
+    targetFolderId,
+    targetFolderName: categoryPath
+      ? formatCategoryPath(categoryPath)
+      : 'Uncategorized',
+    renamedFileName: stored.renamedFileName ?? null,
+    stillUncategorized: eventData.reclassification === true && !category,
+    category,
+    categoryPath,
+    confidence,
+    reasoning: stored.classificationReasoning ?? '',
+    summary: stored.summary ?? '',
+  });
+
+  const result = {
+    message: fileMoved
+      ? `Successfully moved already classified file: ${eventData.fileName}`
+      : `Already classified file not moved: ${eventData.fileName}`,
+    category,
+    confidence,
+    fileId: eventData.fileId,
+    fileName: eventData.fileName,
+    fileMoved,
+  };
+  logger.info('Classification completed', { result });
+  return result;
 }

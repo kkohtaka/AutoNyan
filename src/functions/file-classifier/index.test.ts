@@ -67,6 +67,12 @@ const mockUpdateDocumentWithClassification = jest.fn();
 const mockGenerateFileName = jest.fn();
 const mockResolveRenamedFileName = jest.fn();
 const mockReorganizeDocument = jest.fn();
+const mockGetFileParents = jest.fn();
+const mockReadStoredDocument = jest.fn();
+
+// A Drive error with the HTTP status the client reports it with.
+const driveError = (message: string, status: number) =>
+  Object.assign(new Error(message), { code: status });
 
 describe('fileClassifier', () => {
   let mockPublishMessage: jest.Mock;
@@ -90,6 +96,9 @@ describe('fileClassifier', () => {
     const driveOps = require('./drive-operations');
     driveOps.listFileNamesInFolder = mockListFileNamesInFolder;
     driveOps.moveFileInDrive = mockMoveFileInDrive;
+    driveOps.getFileParents = mockGetFileParents;
+    driveOps.isTransientDriveError =
+      jest.requireActual('./drive-operations').isTransientDriveError;
 
     // eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
     const classification = require('./classification');
@@ -99,6 +108,9 @@ describe('fileClassifier', () => {
     const firestoreOps = require('./firestore-operations');
     firestoreOps.updateDocumentWithClassification =
       mockUpdateDocumentWithClassification;
+    firestoreOps.readStoredDocument = mockReadStoredDocument;
+    // A first delivery: nothing classified yet.
+    mockReadStoredDocument.mockResolvedValue(undefined);
 
     // eslint-disable-next-line @typescript-eslint/no-require-imports, no-undef
     const rename = require('./rename');
@@ -387,7 +399,7 @@ describe('fileClassifier', () => {
     });
     mockResolveRenamedFileName.mockReturnValue('請求書_2024-01.pdf');
     mockMoveFileInDrive.mockRejectedValue(
-      new Error('insufficient permissions')
+      driveError('insufficient permissions', 403)
     );
     mockUpdateDocumentWithClassification.mockResolvedValue(undefined);
 
@@ -507,7 +519,7 @@ describe('fileClassifier', () => {
     });
     mockResolveRenamedFileName.mockReturnValue('2024-01-31_請求書.pdf');
     mockMoveFileInDrive.mockRejectedValue(
-      new Error('insufficient permissions')
+      driveError('insufficient permissions', 403)
     );
     mockUpdateDocumentWithClassification.mockResolvedValue(undefined);
 
@@ -1034,7 +1046,7 @@ describe('fileClassifier', () => {
     it('should publish even when the Drive move fails', async () => {
       process.env.CALENDAR_REGISTRAR_TOPIC = 'calendar-registration-trigger';
       arrangeClassified();
-      mockMoveFileInDrive.mockRejectedValue(new Error('move failed'));
+      mockMoveFileInDrive.mockRejectedValue(driveError('move failed', 403));
 
       const result = await fileClassifier(newsletterEvent());
 
@@ -1316,6 +1328,168 @@ describe('fileClassifier', () => {
 
       expect(publishedMessage('success-notification').json).not.toHaveProperty(
         'categoryPath'
+      );
+    });
+  });
+  describe('redelivery and transient move failures', () => {
+    const categories = [topLevel('folder-invoices', '請求書')];
+    const currentHash = categoryFolderSetHash(['folder-invoices']);
+    const event = (reclassification?: boolean) =>
+      createPubSubEvent({
+        firestoreDocId: 'doc123',
+        fileId: 'file-123',
+        fileName: 'invoice.pdf',
+        extractedText: '請求書',
+        confidence: 1,
+        ...(reclassification ? { reclassification } : {}),
+      });
+    const stored = {
+      fileId: 'file-123',
+      category: '請求書',
+      categoryPath: ['請求書'],
+      categoryFolderId: 'folder-invoices',
+      categoryFolderSetHash: currentHash,
+      classificationConfidence: 0.95,
+      classificationReasoning: 'invoice',
+      classifiedAt: '2026-12-30T00:00:00.000Z',
+      summary: '請求書です。',
+      originalFileName: 'invoice.pdf',
+      renamedFileName: '請求書_2024-01.pdf',
+    };
+    const publishedOperations = () =>
+      mockPublishMessage.mock.calls.map(
+        (call) =>
+          (call[0] as { attributes: { operation: string } }).attributes
+            .operation
+      );
+
+    beforeEach(() => {
+      process.env.NOTIFICATION_TOPIC = 'notification-trigger';
+      process.env.CALENDAR_REGISTRAR_TOPIC = 'calendar-trigger';
+      mockListCategoryTree.mockResolvedValue(categories);
+      mockClassifyWithGemini.mockResolvedValue({
+        categoryName: '請求書',
+        categoryPath: ['請求書'],
+        categoryFolderId: 'folder-invoices',
+        confidence: 0.95,
+        reasoning: 'invoice',
+        summary: '請求書です。',
+      });
+      mockResolveRenamedFileName.mockReturnValue('請求書_2024-01.pdf');
+      mockUpdateDocumentWithClassification.mockResolvedValue(undefined);
+    });
+
+    it('should skip a redelivery of a document already classified and filed with the same folders', async () => {
+      mockReadStoredDocument.mockResolvedValue(stored);
+      mockGetFileParents.mockResolvedValue(['folder-invoices']);
+
+      const result = await fileClassifier(event());
+
+      expect(result.skipped).toBe(true);
+      expect(result.message).toBe('Skipped (already classified): invoice.pdf');
+      expect(mockReadStoredDocument).toHaveBeenCalledWith(
+        expect.any(Object),
+        'extracted_texts/doc123'
+      );
+      expect(mockClassifyWithGemini).not.toHaveBeenCalled();
+      expect(mockGenerateFileName).not.toHaveBeenCalled();
+      expect(mockUpdateDocumentWithClassification).not.toHaveBeenCalled();
+      expect(mockMoveFileInDrive).not.toHaveBeenCalled();
+      expect(mockPublishMessage).not.toHaveBeenCalled();
+    });
+
+    it('should classify again when the category folders changed since', async () => {
+      mockReadStoredDocument.mockResolvedValue({
+        ...stored,
+        categoryFolderSetHash: 'an-older-folder-set',
+      });
+      mockMoveFileInDrive.mockResolvedValue(undefined);
+
+      const result = await fileClassifier(event(true));
+
+      expect(result.message).toContain('Successfully classified and moved');
+      expect(mockClassifyWithGemini).toHaveBeenCalledTimes(1);
+      expect(mockGetFileParents).not.toHaveBeenCalled();
+    });
+
+    it('should retry a transient move failure without a success notification', async () => {
+      mockMoveFileInDrive.mockRejectedValue(driveError('Backend Error', 503));
+
+      await expect(fileClassifier(event())).rejects.toThrow(
+        'File classification failed: Backend Error'
+      );
+
+      expect(mockUpdateDocumentWithClassification).toHaveBeenCalledTimes(1);
+      expect(publishedOperations()).toEqual(['calendar-registration']);
+    });
+
+    it('should retry a move that failed without an HTTP answer', async () => {
+      mockMoveFileInDrive.mockRejectedValue(
+        Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
+      );
+
+      await expect(fileClassifier(event())).rejects.toThrow(
+        'File classification failed: socket hang up'
+      );
+    });
+
+    it('should end a transient move failure and its redelivery with the file moved and one notification', async () => {
+      mockMoveFileInDrive
+        .mockRejectedValueOnce(driveError('Rate Limit Exceeded', 429))
+        .mockResolvedValueOnce(undefined);
+
+      await expect(fileClassifier(event())).rejects.toThrow(
+        'File classification failed'
+      );
+
+      // The redelivery finds what the first attempt stored.
+      const written = mockUpdateDocumentWithClassification.mock.calls[0][2];
+      mockReadStoredDocument.mockResolvedValue(written);
+      mockGetFileParents.mockResolvedValue(['scanned-folder-id']);
+
+      const result = await fileClassifier(event());
+
+      expect(result.fileMoved).toBe(true);
+      expect(mockClassifyWithGemini).toHaveBeenCalledTimes(1);
+      expect(mockUpdateDocumentWithClassification).toHaveBeenCalledTimes(1);
+      expect(mockMoveFileInDrive).toHaveBeenCalledTimes(2);
+      expect(mockMoveFileInDrive).toHaveBeenLastCalledWith(
+        expect.objectContaining({ mockDriveAuth: true }),
+        'file-123',
+        'folder-invoices',
+        '請求書_2024-01.pdf'
+      );
+      expect(publishedOperations()).toEqual([
+        'calendar-registration',
+        'success-notification',
+      ]);
+      expect(mockPublishMessage.mock.calls[1][0].json).toEqual({
+        firestoreDocId: 'doc123',
+        fileId: 'file-123',
+        fileName: '請求書_2024-01.pdf',
+        originalFileName: 'invoice.pdf',
+        category: '請求書',
+        categoryPath: ['請求書'],
+        confidence: 0.95,
+        reasoning: 'invoice',
+        summary: '請求書です。',
+        destinationFolderId: 'folder-invoices',
+      });
+    });
+
+    it('should keep the permanent move failure behavior when finishing a stored classification', async () => {
+      mockReadStoredDocument.mockResolvedValue(stored);
+      mockGetFileParents.mockResolvedValue(['scanned-folder-id']);
+      mockMoveFileInDrive.mockRejectedValue(
+        driveError('insufficient permissions', 403)
+      );
+
+      const result = await fileClassifier(event());
+
+      expect(result.fileMoved).toBe(false);
+      expect(publishedOperations()).toEqual(['success-notification']);
+      expect(mockPublishMessage.mock.calls[0][0].json.fileName).toBe(
+        'invoice.pdf'
       );
     });
   });

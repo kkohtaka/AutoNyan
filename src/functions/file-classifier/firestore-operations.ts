@@ -1,5 +1,23 @@
 import { FieldValue, Firestore } from '@google-cloud/firestore';
-import { ClassificationUpdate, ReorganizationStatus } from 'autonyan-shared';
+import {
+  ClassificationUpdate,
+  ExtractedTextDocument,
+  ReorganizationStatus,
+} from 'autonyan-shared';
+
+/**
+ * Read the stored document, as a redelivery finds it
+ * @param firestore Firestore instance
+ * @param documentPath Full path to the document
+ * @returns The stored fields, or undefined when the document does not exist
+ */
+export async function readStoredDocument(
+  firestore: Firestore,
+  documentPath: string
+): Promise<ExtractedTextDocument | undefined> {
+  const snapshot = await firestore.doc(documentPath).get();
+  return snapshot.data() as ExtractedTextDocument | undefined;
+}
 
 /**
  * Update Firestore document with classification results
