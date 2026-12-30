@@ -1,6 +1,7 @@
 import { notificationDispatcher } from './index';
 import { CloudEvent } from '@google-cloud/functions-framework';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
+import { ParameterParsingError, ValidationError } from 'autonyan-shared';
 
 jest.mock('googleapis', () => ({
   google: {
@@ -834,6 +835,62 @@ describe('notificationDispatcher', () => {
       );
 
       expect(mockPermissionsList).not.toHaveBeenCalled();
+      expect(mockGmailSend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('failure handling', () => {
+    const successData = {
+      fileId: 'file-123',
+      fileName: 'invoice.pdf',
+      destinationFolderId: 'dest-folder-id',
+    };
+
+    it('should acknowledge a body that cannot be parsed instead of retrying it', async () => {
+      mockParsePubSubEvent.mockImplementation(() => {
+        throw new ParameterParsingError('Failed to parse PubSub CloudEvent');
+      });
+
+      await expect(
+        notificationDispatcher(
+          buildEvent({}, { operation: 'success-notification' })
+        )
+      ).resolves.toBeUndefined();
+      expect(mockGmailSend).not.toHaveBeenCalled();
+    });
+
+    it('should acknowledge a validation failure instead of retrying it', async () => {
+      mockParsePubSubEvent.mockImplementation(() => {
+        throw new ValidationError('CloudEvent data is required');
+      });
+
+      await expect(
+        notificationDispatcher(
+          buildEvent({}, { operation: 'success-notification' })
+        )
+      ).resolves.toBeUndefined();
+    });
+
+    it('should still retry a transient failure', async () => {
+      mockParsePubSubEvent.mockReturnValue({ data: successData });
+      mockPermissionsList.mockRejectedValue(new Error('Drive unavailable'));
+
+      await expect(
+        notificationDispatcher(
+          buildEvent(successData, { operation: 'success-notification' })
+        )
+      ).rejects.toThrow('Notification dispatcher failed: Drive unavailable');
+    });
+
+    it('should still retry an unparseable NOTIFICATION_SA_KEY, a deployment mistake', async () => {
+      process.env.NOTIFICATION_SA_KEY = 'not json';
+      mockParsePubSubEvent.mockReturnValue({ data: successData });
+
+      await expect(
+        notificationDispatcher(
+          buildEvent(successData, { operation: 'success-notification' })
+        )
+      ).rejects.toThrow('Notification dispatcher failed:');
       expect(mockGmailSend).not.toHaveBeenCalled();
     });
   });

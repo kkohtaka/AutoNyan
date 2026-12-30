@@ -90,6 +90,31 @@ describe('handleStageFailure', () => {
     );
   });
 
+  it('acknowledges a permanent failure without notifying when the stage asks for no notification', async () => {
+    const message = await handleStageFailure(new ValidationError('bad body'), {
+      context: 'myStage',
+      label: 'My stage',
+      acknowledge: { notification: false },
+    });
+
+    expect(message).toBe('Skipped (permanent failure): bad body');
+    expect(warn).toHaveBeenCalledWith(
+      'Skipping message (permanent failure, not retrying)',
+      { error: 'bad body' }
+    );
+    expect(createPubSub).not.toHaveBeenCalled();
+  });
+
+  it('rethrows a transient failure even when the stage asks for no notification', async () => {
+    await expect(
+      handleStageFailure(new Error('network down'), {
+        context: 'myStage',
+        label: 'My stage',
+        acknowledge: { notification: false },
+      })
+    ).rejects.toThrow('My stage failed: network down');
+  });
+
   it('rethrows a transient failure wrapped, without notifying', async () => {
     const failure = new Error('network down');
 
