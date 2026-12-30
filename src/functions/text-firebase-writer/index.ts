@@ -12,6 +12,10 @@ import {
   EXTRACTED_TEXTS_COLLECTION,
   getFirestoreDatabaseId,
   requireEnvironment,
+  ClassificationRequest,
+  ExtractedTextFields,
+  Operation,
+  PageConfidence,
 } from 'autonyan-shared';
 
 // Firestore caps a document at 1 MiB and the classification prompt reads only
@@ -22,32 +26,6 @@ const MAX_STORED_PAGES = 20;
 
 // gRPC status for a create() on a document that already exists.
 const FIRESTORE_ALREADY_EXISTS = 6;
-
-interface PageConfidence {
-  pageNumber: number;
-  confidence: number;
-}
-
-interface ExtractedText {
-  fileId: string;
-  objectName: string;
-  extractedText: string;
-  confidence: number;
-  pages: PageConfidence[];
-  // Pages with text in the Vision result, and how many of them extractedText
-  // holds; the classifier tells the model when the two differ.
-  totalPages: number;
-  includedPages: number;
-  extractedAt: string;
-  mimeType: string;
-  fileName: string;
-  fileSize: number;
-  contentHash: string;
-  visionResultPath: string;
-  // Drive's modifiedTime at ingestion, the reference date for calendar
-  // registration when the document is re-processed later.
-  modifiedTime?: string;
-}
 
 interface Result {
   message: string;
@@ -233,7 +211,7 @@ const textFirebaseWriterHandler = async (
     const extractedText = pageTexts.slice(0, includedPages).join('\n');
 
     // Prepare data for Firestore
-    const extractedTextDoc: ExtractedText = {
+    const extractedTextDoc: ExtractedTextFields = {
       fileId: originalFileId,
       objectName: originalObjectName,
       extractedText: extractedText,
@@ -305,7 +283,7 @@ const textFirebaseWriterHandler = async (
     let classificationTriggered = false;
 
     if (classifierTopicName) {
-      const classificationData = {
+      const classificationData: ClassificationRequest = {
         firestoreDocId: docRef.id,
         fileId: originalFileId,
         fileName: originalFileName,
@@ -326,7 +304,7 @@ const textFirebaseWriterHandler = async (
       await new PubSub().topic(classifierTopicName).publishMessage({
         json: classificationData,
         attributes: {
-          operation: 'file-classification',
+          operation: Operation.FileClassification,
           fileId: originalFileId,
           mimeType: originalMimeType || 'unknown',
         },

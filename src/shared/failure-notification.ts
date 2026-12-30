@@ -1,13 +1,9 @@
 import type { PubSub } from '@google-cloud/pubsub';
 import { currentEventId, logger } from './logger';
+import { FailureNotification, Operation } from './messages';
 
-export interface FailureNotificationDetails {
-  stageName: string;
-  errorMessage: string;
-  fileId?: string;
-  fileName?: string;
-  folderId?: string;
-}
+// What a stage reports; the event ID is stamped on by the publish.
+export type FailureNotificationDetails = Omit<FailureNotification, 'eventId'>;
 
 /**
  * Publish a failure notification for the event being processed
@@ -38,7 +34,7 @@ export async function publishFailureNotification(
         ...(eventId ? { eventId } : {}),
       },
       attributes: {
-        operation: 'failure-notification',
+        operation: Operation.FailureNotification,
         ...(details.fileId !== undefined ? { fileId: details.fileId } : {}),
       },
     });

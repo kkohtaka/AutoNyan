@@ -180,7 +180,7 @@ export function parseStorageEvent(
  * @param requiredFields - Array of required field names
  * @throws ValidationError if any required field is missing
  */
-export function validateRequiredFields<T extends Record<string, unknown>>(
+export function validateRequiredFields<T extends object>(
   data: T,
   requiredFields: (keyof T)[]
 ): void {

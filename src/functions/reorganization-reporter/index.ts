@@ -6,11 +6,13 @@ import {
   EXTRACTED_TEXTS_COLLECTION,
   handleStageFailure,
   logger,
-  ReorganizationEmailData,
   ReorganizationRecord,
   withEventContext,
   getFirestoreDatabaseId,
   requireEnv,
+  ExtractedTextDocument,
+  Operation,
+  ReorganizationNotification,
 } from 'autonyan-shared';
 
 // How long a batch may wait for outcomes that have not arrived. The classifier
@@ -65,7 +67,7 @@ const reorganizationReporterHandler = async (
 
     const groups = new Map<string, PendingReport[]>();
     for (const doc of snapshot.docs) {
-      const data = doc.data();
+      const data: ExtractedTextDocument = doc.data();
       const record = data.reorganization as ReorganizationRecord;
       const key = JSON.stringify([record.batchId, record.folderId]);
       const group = groups.get(key) ?? [];
@@ -103,7 +105,7 @@ const reorganizationReporterHandler = async (
       const changed = group.filter(({ record }) => record.status === 'changed');
 
       if (changed.length > 0) {
-        const notification: ReorganizationEmailData = {
+        const notification: ReorganizationNotification = {
           folderId,
           folderPath,
           items: changed.map(({ record, fileId }) => ({
@@ -121,7 +123,7 @@ const reorganizationReporterHandler = async (
         await topic.publishMessage({
           json: notification,
           attributes: {
-            operation: 'reorganization-notification',
+            operation: Operation.ReorganizationNotification,
             folderId,
           },
         });

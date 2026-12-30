@@ -13,6 +13,9 @@ import {
   getFirestoreDatabaseId,
   requireEnv,
   requireEnvs,
+  buildClassificationRequest,
+  ExtractedTextDocument,
+  Operation,
 } from 'autonyan-shared';
 import { google } from 'googleapis';
 import { getFileState } from './drive-operations';
@@ -125,7 +128,7 @@ const reclassificationSweeperHandler = async (
         break;
       }
 
-      const data = doc.data();
+      const data: ExtractedTextDocument = doc.data();
 
       if (data.categoryFolderSetHash === currentFolderSetHash) {
         skipped++;
@@ -184,7 +187,7 @@ const reclassificationSweeperHandler = async (
         String(data.modifiedTime || '') || fileState.modifiedTime;
 
       await topic.publishMessage({
-        json: {
+        json: buildClassificationRequest({
           firestoreDocId: doc.id,
           fileId,
           fileName: String(data.fileName || ''),
@@ -192,17 +195,12 @@ const reclassificationSweeperHandler = async (
           confidence: Number(data.confidence || 0),
           ...(modifiedTime ? { modifiedTime } : {}),
           ...(data.objectName ? { objectName: String(data.objectName) } : {}),
-          ...(typeof data.totalPages === 'number' &&
-          typeof data.includedPages === 'number'
-            ? {
-                totalPages: data.totalPages,
-                includedPages: data.includedPages,
-              }
-            : {}),
+          totalPages: data.totalPages,
+          includedPages: data.includedPages,
           reclassification: true,
-        },
+        }),
         attributes: {
-          operation: 'file-classification',
+          operation: Operation.FileClassification,
           fileId,
         },
       });

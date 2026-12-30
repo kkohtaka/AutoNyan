@@ -13,6 +13,10 @@ import {
   CALENDAR_EVENTS_COLLECTION,
   getFirestoreDatabaseId,
   requireEnvironment,
+  CalendarEventSummary,
+  CalendarNotification,
+  CalendarRegistrationRequest,
+  Operation,
 } from 'autonyan-shared';
 import {
   buildCalendarEvent,
@@ -26,22 +30,6 @@ import {
   MAX_EVENTS_PER_DOCUMENT,
 } from './extraction';
 import { loadSourceDocument } from './source-document';
-
-interface CalendarRegistrationEventData extends Record<string, unknown> {
-  firestoreDocId: string;
-  fileId: string;
-  fileName: string;
-  extractedText: string;
-  // Null when the classifier matched no category; such a document is filed as
-  // Uncategorized and never maps to a calendar.
-  category?: string | null;
-  categoryFolderId?: string;
-  classificationConfidence?: number;
-  modifiedTime?: string;
-  // The source file in the document-storage bucket, which keeps the layout
-  // the OCR text loses.
-  objectName?: string;
-}
 
 export interface CategoryCalendar {
   category: string;
@@ -126,7 +114,7 @@ const calendarRegistrarHandler = async (
     logger.info('Received PubSub event', { cloudEvent });
 
     const { data: eventData } =
-      parsePubSubEvent<CalendarRegistrationEventData>(cloudEvent);
+      parsePubSubEvent<CalendarRegistrationRequest>(cloudEvent);
 
     validateRequiredFields(eventData, [
       'firestoreDocId',
@@ -372,7 +360,7 @@ function documentBucketName(projectId: string): string {
 
 function skippedResult(
   message: string,
-  eventData: CalendarRegistrationEventData
+  eventData: CalendarRegistrationRequest
 ): Result {
   return {
     message,
@@ -389,7 +377,7 @@ function skippedResult(
 }
 
 async function publishNotification(
-  eventData: CalendarRegistrationEventData,
+  eventData: CalendarRegistrationRequest,
   mapping: CategoryCalendar,
   registered: ExtractedEvent[],
   dropped: ExtractedEvent[],
@@ -403,21 +391,22 @@ async function publishNotification(
 
   try {
     const pubsub = new PubSub();
+    const notification: CalendarNotification = {
+      firestoreDocId: eventData.firestoreDocId,
+      fileId: eventData.fileId,
+      fileName: eventData.fileName,
+      // The category folder's collaborators are the notification recipients.
+      categoryFolderId: eventData.categoryFolderId,
+      calendarId: mapping.calendar_id,
+      category: mapping.category,
+      registeredEvents: registered.map(toNotificationEvent),
+      droppedEvents: dropped.map(toNotificationEvent),
+      truncated,
+    };
     await pubsub.topic(notificationTopicName).publishMessage({
-      json: {
-        firestoreDocId: eventData.firestoreDocId,
-        fileId: eventData.fileId,
-        fileName: eventData.fileName,
-        // The category folder's collaborators are the notification recipients.
-        categoryFolderId: eventData.categoryFolderId,
-        calendarId: mapping.calendar_id,
-        category: mapping.category,
-        registeredEvents: registered.map(toNotificationEvent),
-        droppedEvents: dropped.map(toNotificationEvent),
-        truncated,
-      },
+      json: notification,
       attributes: {
-        operation: 'calendar-notification',
+        operation: Operation.CalendarNotification,
         fileId: eventData.fileId,
       },
     });
@@ -431,7 +420,7 @@ async function publishNotification(
   }
 }
 
-function toNotificationEvent(event: ExtractedEvent): Record<string, unknown> {
+function toNotificationEvent(event: ExtractedEvent): CalendarEventSummary {
   return {
     kind: event.kind,
     title: event.title,
