@@ -2,6 +2,7 @@ import { CloudEvent } from '@google-cloud/functions-framework';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
+  ConfigurationError,
   createErrorResponse,
   getProjectId,
   isPermanentError,
@@ -181,12 +182,22 @@ describe('Parameter Parser', () => {
       expect(getProjectId()).toBe('gcp-project-id');
     });
 
-    it('should throw ValidationError when no project ID is set', () => {
+    it('should throw a retried ConfigurationError when no project ID is set', () => {
       delete process.env.PROJECT_ID;
       delete process.env.GOOGLE_CLOUD_PROJECT;
       delete process.env.GCLOUD_PROJECT;
 
-      expect(() => getProjectId()).toThrow(ValidationError);
+      let thrown: unknown;
+      try {
+        getProjectId();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConfigurationError);
+      expect((thrown as Error).message).toBe(
+        'PROJECT_ID environment variable is required'
+      );
+      expect(isPermanentError(thrown)).toBe(false);
     });
   });
 

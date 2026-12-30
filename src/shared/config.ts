@@ -15,17 +15,29 @@ export function getFirestoreDatabaseId(): string {
 }
 
 /**
- * Read an environment variable the function cannot run without
+ * The deployment is misconfigured: a variable is missing or unusable
  *
- * Throws a plain Error, never ValidationError: see the Environment Variables
- * Pattern in CLAUDE.md for why a missing variable is retried.
+ * Deliberately not a permanent error, so the event is retried rather than
+ * dropped: see the Environment Variables Pattern in CLAUDE.md.
+ */
+export class ConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigurationError';
+  }
+}
+
+/**
+ * Read an environment variable the function cannot run without
  * @param name Variable name
  * @returns The variable's value
  */
 export function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
-    throw new Error(`Missing required environment variable: ${name}`);
+    throw new ConfigurationError(
+      `Missing required environment variable: ${name}`
+    );
   }
   return value;
 }
@@ -42,7 +54,7 @@ export function requireEnvs<N extends string>(
   for (const name of names) {
     const value = process.env[name];
     if (!value) {
-      throw new Error(
+      throw new ConfigurationError(
         `Missing required environment variables: ${names.join(' or ')}`
       );
     }
@@ -58,7 +70,9 @@ export function requireEnvs<N extends string>(
 export function requireEnvironment(): string {
   const environment = process.env.ENVIRONMENT;
   if (!environment) {
-    throw new Error('ENVIRONMENT environment variable is required but not set');
+    throw new ConfigurationError(
+      'ENVIRONMENT environment variable is required but not set'
+    );
   }
   return environment;
 }

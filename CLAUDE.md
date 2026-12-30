@@ -654,8 +654,11 @@ Firestore collection names:
 ```typescript
 // Optional: read process.env directly, with the default in code.
 const topicName = process.env.TOPIC_NAME || 'default-topic';
-// Required: requireEnv / requireEnvs throw a plain Error, which the handlers
-// retry, because a missing variable is a deployment mistake a redeploy fixes.
+// Required: requireEnv / requireEnvs throw ConfigurationError, which is not
+// a permanent error, so the handlers retry it: a misconfigured deployment is a
+// mistake a redeploy fixes, and retrying keeps the events until then instead
+// of dropping them. Any other "the deployment is misconfigured" check (an
+// unusable value, not only a missing one) throws ConfigurationError too.
 const nextTopic = requireEnv('NEXT_STAGE_TOPIC');
 const firestore = new Firestore({ databaseId: getFirestoreDatabaseId() });
 const docs = firestore.collection(EXTRACTED_TEXTS_COLLECTION);

@@ -532,7 +532,7 @@ describe('textVisionProcessor', () => {
     );
   });
 
-  it('should ACK (skip) when PROJECT_ID environment variable is missing', async () => {
+  it('should retry, not drop, when PROJECT_ID environment variable is missing', async () => {
     delete process.env.PROJECT_ID;
 
     const cloudEvent = createCloudEvent({
@@ -549,10 +549,7 @@ describe('textVisionProcessor', () => {
 
     mockStorage.bucket().file().getMetadata.mockResolvedValue([mockMetadata]);
 
-    const result = await textVisionProcessor(cloudEvent.data!);
-
-    expect(result.skipped).toBe(true);
-    expect(result.message).toContain(
+    await expect(textVisionProcessor(cloudEvent.data!)).rejects.toThrow(
       'PROJECT_ID environment variable is required'
     );
   });
@@ -578,7 +575,17 @@ describe('textVisionProcessor', () => {
 
   it('should publish a failure notification on permanent failure when NOTIFICATION_TOPIC is set', async () => {
     process.env.NOTIFICATION_TOPIC = 'notification-trigger';
-    delete process.env.PROJECT_ID; // triggers a permanent failure
+    // gRPC INVALID_ARGUMENT, a permanent failure
+    mockVision.asyncBatchAnnotateFiles.mockResolvedValue([
+      {
+        name: 'operation123',
+        promise: jest.fn().mockRejectedValue(
+          Object.assign(new Error('Unsupported input file format.'), {
+            code: 3,
+          })
+        ),
+      },
+    ]);
 
     const cloudEvent = createCloudEvent({ contentType: 'application/pdf' });
     mockStorage
@@ -609,8 +616,17 @@ describe('textVisionProcessor', () => {
 
   it('should not fail when notification publishing throws', async () => {
     process.env.NOTIFICATION_TOPIC = 'notification-trigger';
-    delete process.env.PROJECT_ID;
     mockPublishMessage.mockRejectedValueOnce(new Error('publish failed'));
+    mockVision.asyncBatchAnnotateFiles.mockResolvedValue([
+      {
+        name: 'operation123',
+        promise: jest.fn().mockRejectedValue(
+          Object.assign(new Error('Unsupported input file format.'), {
+            code: 3,
+          })
+        ),
+      },
+    ]);
 
     const cloudEvent = createCloudEvent({ contentType: 'application/pdf' });
     mockStorage

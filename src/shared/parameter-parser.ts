@@ -1,6 +1,7 @@
 import { CloudEvent } from '@google-cloud/functions-framework';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
+import { ConfigurationError } from './config';
 
 // Common interfaces for different event types
 interface PubSubMessage<T = Record<string, unknown>> {
@@ -208,7 +209,7 @@ export function getProjectId(): string {
     process.env.GCLOUD_PROJECT;
 
   if (!projectId) {
-    throw new ValidationError('PROJECT_ID environment variable is required');
+    throw new ConfigurationError('PROJECT_ID environment variable is required');
   }
 
   return projectId;

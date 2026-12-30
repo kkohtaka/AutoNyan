@@ -1,5 +1,7 @@
 import {
+  ConfigurationError,
   getFirestoreDatabaseId,
+  isPermanentError,
   requireEnv,
   requireEnvironment,
   requireEnvs,
@@ -32,7 +34,7 @@ describe('config', () => {
     });
 
     it.each([undefined, ''])(
-      'throws a plain (retried) Error when the value is %p',
+      'throws a retried ConfigurationError when the value is %p',
       (value) => {
         if (value === undefined) {
           delete process.env.MY_VAR;
@@ -45,8 +47,9 @@ describe('config', () => {
         } catch (error) {
           thrown = error;
         }
-        expect(thrown).toBeInstanceOf(Error);
+        expect(thrown).toBeInstanceOf(ConfigurationError);
         expect(thrown).not.toBeInstanceOf(ValidationError);
+        expect(isPermanentError(thrown)).toBe(false);
         expect((thrown as Error).message).toBe(
           'Missing required environment variable: MY_VAR'
         );
@@ -65,7 +68,9 @@ describe('config', () => {
       process.env.VAR_A = 'a';
       delete process.env.VAR_B;
       expect(() => requireEnvs('VAR_A', 'VAR_B')).toThrow(
-        new Error('Missing required environment variables: VAR_A or VAR_B')
+        new ConfigurationError(
+          'Missing required environment variables: VAR_A or VAR_B'
+        )
       );
     });
   });
@@ -79,7 +84,9 @@ describe('config', () => {
     it('throws when ENVIRONMENT is unset', () => {
       delete process.env.ENVIRONMENT;
       expect(() => requireEnvironment()).toThrow(
-        'ENVIRONMENT environment variable is required but not set'
+        new ConfigurationError(
+          'ENVIRONMENT environment variable is required but not set'
+        )
       );
     });
   });

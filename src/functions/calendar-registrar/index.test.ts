@@ -435,13 +435,20 @@ describe('calendarRegistrar', () => {
     expect(result.skipped).toBe(true);
   });
 
-  it('should fail permanently when the category mapping is not valid JSON', async () => {
+  it('should retry, not drop, when the category mapping is not valid JSON', async () => {
     process.env.CALENDAR_CATEGORY_CALENDARS = 'not-json';
 
-    const result = await calendarRegistrar(createPubSubEvent(baseMessage));
+    await expect(
+      calendarRegistrar(createPubSubEvent(baseMessage))
+    ).rejects.toThrow(/Calendar registration failed: .*not valid JSON/);
+  });
 
-    expect(result.skipped).toBe(true);
-    expect(result.message).toMatch(/not valid JSON/);
+  it('should retry, not drop, when the category mapping is not an array', async () => {
+    process.env.CALENDAR_CATEGORY_CALENDARS = '{}';
+
+    await expect(
+      calendarRegistrar(createPubSubEvent(baseMessage))
+    ).rejects.toThrow(/must be a JSON array/);
   });
 });
 

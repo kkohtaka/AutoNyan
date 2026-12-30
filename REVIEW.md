@@ -24,7 +24,10 @@ merge to `master` deploys to staging on its own.
   the document. Check which errors a change treats as which, that a stage
   stays correct when the same event is delivered twice, and that a permanent
   failure publishes a failure notification (except in the stage that delivers
-  them, which only acknowledges it). A handler exported without
+  them, which only acknowledges it). A misconfigured deployment (a missing or
+  unusable environment variable) is transient, never permanent: it throws
+  `ConfigurationError` and is retried until a redeploy fixes it, so no event
+  is dropped in the meantime. A handler exported without
   `withEventContext`, or wrapped so that it takes more than two parameters,
   never resolves in production.
 - **Drive access.** Drive answers a folder the caller cannot see with an
