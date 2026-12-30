@@ -9,6 +9,7 @@ import {
   parseStorageEvent,
   PermanentError,
   withEventContext,
+  requireEnvironment,
 } from 'autonyan-shared';
 
 interface Result {
@@ -234,12 +235,7 @@ const textVisionProcessorHandler = async (
 
     // Setup output bucket and path
     const projectId = getProjectId();
-    const environment = process.env.ENVIRONMENT;
-    if (!environment) {
-      throw new Error(
-        'ENVIRONMENT environment variable is required but not set'
-      );
-    }
+    const environment = requireEnvironment();
 
     const outputBucket = `${projectId}-${environment}-vision-results`;
     const outputPath = `results/${contentHash}/`;

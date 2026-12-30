@@ -10,6 +10,9 @@ import {
   PermanentError,
   validateRequiredFields,
   withEventContext,
+  CALENDAR_EVENTS_COLLECTION,
+  getFirestoreDatabaseId,
+  requireEnvironment,
 } from 'autonyan-shared';
 import {
   buildCalendarEvent,
@@ -238,9 +241,8 @@ const calendarRegistrarHandler = async (
     });
 
     const calendar = createCalendarClient();
-    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
-    const firestore = new Firestore({ databaseId });
-    const auditCollection = firestore.collection('calendar_events');
+    const firestore = new Firestore({ databaseId: getFirestoreDatabaseId() });
+    const auditCollection = firestore.collection(CALENDAR_EVENTS_COLLECTION);
 
     const registered: ExtractedEvent[] = [];
 
@@ -365,11 +367,7 @@ export function collapseRepeatedEvents(
 }
 
 function documentBucketName(projectId: string): string {
-  const environment = process.env.ENVIRONMENT;
-  if (!environment) {
-    throw new Error('ENVIRONMENT environment variable is required but not set');
-  }
-  return `${projectId}-${environment}-document-storage`;
+  return `${projectId}-${requireEnvironment()}-document-storage`;
 }
 
 function skippedResult(

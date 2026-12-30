@@ -3,7 +3,6 @@ import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePubl
 import { StorageObjectData } from '@google/events/cloud/storage/v1/StorageObjectData';
 import {
   createErrorResponse,
-  getEnvironmentVariables,
   getProjectId,
   isPermanentError,
   ParameterParsingError,
@@ -188,32 +187,6 @@ describe('Parameter Parser', () => {
       delete process.env.GCLOUD_PROJECT;
 
       expect(() => getProjectId()).toThrow(ValidationError);
-    });
-  });
-
-  describe('getEnvironmentVariables', () => {
-    it('should return environment variables', () => {
-      process.env.VAR1 = 'value1';
-      process.env.VAR2 = 'value2';
-
-      const result = getEnvironmentVariables({
-        VAR1: true,
-        VAR2: false,
-        VAR3: false,
-      });
-
-      expect(result).toEqual({
-        VAR1: 'value1',
-        VAR2: 'value2',
-      });
-    });
-
-    it('should throw ValidationError for missing required variables', () => {
-      delete process.env.VAR1;
-
-      expect(() => getEnvironmentVariables({ VAR1: true })).toThrow(
-        ValidationError
-      );
     });
   });
 

@@ -9,6 +9,8 @@ import {
   parsePubSubEvent,
   validateRequiredFields,
   withEventContext,
+  getFirestoreDatabaseId,
+  SCANNED_FILES_COLLECTION,
 } from 'autonyan-shared';
 import { createHash } from 'crypto';
 import { drive_v3, google } from 'googleapis';
@@ -18,7 +20,6 @@ import { drive_v3, google } from 'googleapis';
 // without it, every scan re-publishes every file, causing the per-file pipeline
 // (Drive download, Vision API, Gemini classification) to run again and billing
 // to grow linearly with file count on every schedule tick.
-const SCANNED_FILES_COLLECTION = 'scanned_files';
 
 // Build a deterministic, Firestore-safe document ID from the file identity.
 // modifiedTime is included so that a genuinely updated file is reprocessed,
@@ -136,8 +137,9 @@ const driveScannerHandler = async (
       const pubsub = new PubSub();
       const topic = pubsub.topic(topicName);
 
-      const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
-      const firestore = new Firestore({ databaseId });
+      const firestore = new Firestore({
+        databaseId: getFirestoreDatabaseId(),
+      });
       const scannedCollection = firestore.collection(SCANNED_FILES_COLLECTION);
 
       // Process files sequentially so the dedup check and record write stay

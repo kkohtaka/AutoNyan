@@ -9,6 +9,8 @@ import {
   ReorganizationEmailData,
   ReorganizationRecord,
   withEventContext,
+  getFirestoreDatabaseId,
+  requireEnv,
 } from 'autonyan-shared';
 
 // How long a batch may wait for outcomes that have not arrived. The classifier
@@ -51,15 +53,9 @@ const reorganizationReporterHandler = async (
   try {
     logger.info('Received CloudEvent', { cloudEvent });
 
-    const notificationTopicName = process.env.NOTIFICATION_TOPIC;
-    if (!notificationTopicName) {
-      throw new Error(
-        'Missing required environment variable: NOTIFICATION_TOPIC'
-      );
-    }
+    const notificationTopicName = requireEnv('NOTIFICATION_TOPIC');
 
-    const databaseId = process.env.FIRESTORE_DATABASE_ID || '(default)';
-    const firestore = new Firestore({ databaseId });
+    const firestore = new Firestore({ databaseId: getFirestoreDatabaseId() });
 
     const snapshot = await firestore
       .collection(EXTRACTED_TEXTS_COLLECTION)
