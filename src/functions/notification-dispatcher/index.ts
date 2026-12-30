@@ -1,6 +1,7 @@
 import { CloudEvent } from '@google-cloud/functions-framework';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
+  ConfigurationError,
   handleStageFailure,
   parsePubSubEvent,
   createDriveAuth,
@@ -293,7 +294,14 @@ async function deliverNotification<T>(
   }
 
   const fromEmail = process.env.NOTIFICATION_FROM_EMAIL || '';
-  const saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
+  let saKey: ServiceAccountKey;
+  try {
+    saKey = JSON.parse(saKeyJson) as ServiceAccountKey;
+  } catch (error) {
+    throw new ConfigurationError(
+      `NOTIFICATION_SA_KEY is not valid JSON: ${String(error)}`
+    );
+  }
 
   const recipients = await route.recipients(data);
   if (recipients.length === 0) {

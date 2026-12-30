@@ -3,6 +3,7 @@ import { CloudEvent } from '@google-cloud/functions-framework';
 import { PubSub } from '@google-cloud/pubsub';
 import { MessagePublishedData } from '@google/events/cloud/pubsub/v1/MessagePublishedData';
 import {
+  ConfigurationError,
   getProjectId,
   handleStageFailure,
   logger,
@@ -76,13 +77,13 @@ export function parseCategoryCalendars(): CategoryCalendar[] {
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    throw new PermanentError(
+    throw new ConfigurationError(
       `CALENDAR_CATEGORY_CALENDARS is not valid JSON: ${String(error)}`
     );
   }
 
   if (!Array.isArray(parsed)) {
-    throw new PermanentError(
+    throw new ConfigurationError(
       'CALENDAR_CATEGORY_CALENDARS must be a JSON array'
     );
   }

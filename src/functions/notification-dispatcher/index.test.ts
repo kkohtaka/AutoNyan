@@ -890,7 +890,9 @@ describe('notificationDispatcher', () => {
         notificationDispatcher(
           buildEvent(successData, { operation: 'success-notification' })
         )
-      ).rejects.toThrow('Notification dispatcher failed:');
+      ).rejects.toThrow(
+        'Notification dispatcher failed: NOTIFICATION_SA_KEY is not valid JSON'
+      );
       expect(mockGmailSend).not.toHaveBeenCalled();
     });
   });

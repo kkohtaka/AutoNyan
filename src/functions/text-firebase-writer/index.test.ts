@@ -417,15 +417,12 @@ describe('textFirebaseWriter', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('should ACK (skip) when PROJECT_ID environment variable is missing', async () => {
+  it('should retry, not drop, when PROJECT_ID environment variable is missing', async () => {
     delete process.env.PROJECT_ID;
 
     const cloudEvent = createCloudEvent({});
 
-    const result = await textFirebaseWriter(cloudEvent.data!);
-
-    expect(result.skipped).toBe(true);
-    expect(result.message).toContain(
+    await expect(textFirebaseWriter(cloudEvent.data!)).rejects.toThrow(
       'PROJECT_ID environment variable is required'
     );
   });
