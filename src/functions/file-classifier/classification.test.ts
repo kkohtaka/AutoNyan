@@ -1,5 +1,5 @@
 import { classifyWithGemini } from './classification';
-import { MAX_FOLDER_DESCRIPTION_LENGTH } from 'autonyan-shared';
+import { MAX_FOLDER_DESCRIPTION_LENGTH, PermanentError } from 'autonyan-shared';
 import { MAX_TEXT_LENGTH } from './partial-input';
 
 const mockGenerateContent = jest.fn();
@@ -294,29 +294,85 @@ describe('classifyWithGemini', () => {
     expect(result.confidence).toBe(1);
   });
 
-  it('should throw when the model returns nothing', async () => {
-    mockGenerateContent.mockResolvedValue(geminiResponse(undefined));
-
-    await expect(
-      classifyWithGemini('test-project', 'text', categories)
-    ).rejects.toThrow('No response from Gemini API');
-  });
-
-  it('should throw when the response has no JSON object', async () => {
-    mockGenerateContent.mockResolvedValue(geminiResponse('no json here'));
-
-    await expect(
-      classifyWithGemini('test-project', 'text', categories)
-    ).rejects.toThrow('No JSON object found in Gemini response');
-  });
-
-  it('should throw when the JSON lacks required fields', async () => {
-    mockGenerateContent.mockResolvedValue(
-      geminiResponse(JSON.stringify({ category: '請求書' }))
+  describe('with a malformed reply', () => {
+    const valid = geminiResponse(
+      JSON.stringify({
+        category: '契約書',
+        confidence: 0.8,
+        reasoning: 'r',
+        summary: 's',
+      })
     );
 
-    await expect(
-      classifyWithGemini('test-project', 'text', categories)
-    ).rejects.toThrow('Invalid response structure from Gemini');
+    it.each([
+      ['an empty reply', geminiResponse(undefined)],
+      ['a reply with no JSON object', geminiResponse('no json here')],
+      [
+        'JSON without the required fields',
+        geminiResponse(JSON.stringify({ category: '請求書' })),
+      ],
+    ])(
+      'should ask again once after %s and use the second reply',
+      async (_, reply) => {
+        mockGenerateContent
+          .mockResolvedValueOnce(reply)
+          .mockResolvedValueOnce(valid);
+
+        const result = await classifyWithGemini(
+          'test-project',
+          'text',
+          categories
+        );
+
+        expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+        expect(mockGenerateContent.mock.calls[1]).toEqual(
+          mockGenerateContent.mock.calls[0]
+        );
+        expect(result.categoryFolderId).toBe('folder-contracts');
+      }
+    );
+
+    it.each([
+      [
+        'an empty reply',
+        geminiResponse(undefined),
+        'No response from Gemini API',
+      ],
+      [
+        'a reply with no JSON object',
+        geminiResponse('no json here'),
+        'No JSON object found in Gemini response',
+      ],
+      [
+        'JSON without the required fields',
+        geminiResponse(JSON.stringify({ category: '請求書' })),
+        'Invalid response structure from Gemini',
+      ],
+    ])(
+      'should fail permanently when the second reply is still %s',
+      async (_, reply, message) => {
+        mockGenerateContent.mockResolvedValue(reply);
+
+        const error = await classifyWithGemini(
+          'test-project',
+          'text',
+          categories
+        ).catch((e: unknown) => e);
+
+        expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+        expect(error).toBeInstanceOf(PermanentError);
+        expect((error as Error).message).toBe(message);
+      }
+    );
+
+    it('should not ask again when the call itself fails, and leave it retryable', async () => {
+      const unavailable = new Error('503 Service Unavailable');
+      mockGenerateContent.mockRejectedValue(unavailable);
+
+      await expect(
+        classifyWithGemini('test-project', 'text', categories)
+      ).rejects.toBe(unavailable);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    });
   });
 });

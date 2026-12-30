@@ -1,8 +1,11 @@
+import { GenerativeModel } from '@google-cloud/vertexai';
 import {
   CategoryFolder,
   extractJsonObject,
   formatCategoryPath,
+  logger,
   normalizeFolderDescription,
+  PermanentError,
   replyText,
 } from 'autonyan-shared';
 import { geminiModel } from './gemini';
@@ -27,6 +30,17 @@ interface GeminiResponse {
 }
 
 const UNCATEGORIZED = 'UNCATEGORIZED';
+
+// A malformed reply is asked again once in the same invocation; a retry of the
+// whole event would repeat every billable call before this one.
+const MAX_REPLY_ATTEMPTS = 2;
+
+class MalformedReplyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MalformedReplyError';
+  }
+}
 
 /**
  * Classify document text using Gemini AI
@@ -96,14 +110,7 @@ ${subfolderInstructions}- どのカテゴリーにも当てはまらない場合
 注意: confidence は 0.0 から 1.0 の範囲の数値で、分類の確信度を表してください。
 `;
 
-  const result = await model.generateContent(prompt);
-  const responseText = replyText(result.response);
-
-  if (!responseText) {
-    throw new Error('No response from Gemini API');
-  }
-
-  const parsed = parseGeminiResponse(responseText);
+  const parsed = await askForClassification(model, prompt);
 
   const categoryFolder = categories.find(
     (c) => formatCategoryPath(c.path) === parsed.category
@@ -132,14 +139,46 @@ ${subfolderInstructions}- どのカテゴリーにも当てはまらない場合
 }
 
 /**
+ * Ask the model, and ask once more when the reply is malformed. A reply that
+ * is still malformed is permanent: the same prompt keeps producing it. A
+ * failed call (quota, network) is not caught here and stays retryable.
+ */
+async function askForClassification(
+  model: GenerativeModel,
+  prompt: string
+): Promise<GeminiResponse> {
+  for (let attempt = 1; ; attempt++) {
+    const result = await model.generateContent(prompt);
+    try {
+      return parseGeminiResponse(replyText(result.response));
+    } catch (error) {
+      if (!(error instanceof MalformedReplyError)) {
+        throw error;
+      }
+      if (attempt >= MAX_REPLY_ATTEMPTS) {
+        throw new PermanentError(error.message);
+      }
+      logger.warn('Malformed classification reply from Gemini, asking again', {
+        context: 'classifyWithGemini',
+        attempt,
+        error: error.message,
+      });
+    }
+  }
+}
+
+/**
  * Parse JSON response from Gemini, extracting JSON block if wrapped in markdown
  * @param responseText Raw response text from Gemini
  * @returns Parsed classification data
  */
-function parseGeminiResponse(responseText: string): GeminiResponse {
+function parseGeminiResponse(responseText: string | undefined): GeminiResponse {
+  if (!responseText) {
+    throw new MalformedReplyError('No response from Gemini API');
+  }
   const parsed = extractJsonObject(responseText) as GeminiResponse | undefined;
   if (!parsed) {
-    throw new Error('No JSON object found in Gemini response');
+    throw new MalformedReplyError('No JSON object found in Gemini response');
   }
 
   // Validate response structure
@@ -149,7 +188,7 @@ function parseGeminiResponse(responseText: string): GeminiResponse {
     typeof parsed.reasoning !== 'string' ||
     typeof parsed.summary !== 'string'
   ) {
-    throw new Error('Invalid response structure from Gemini');
+    throw new MalformedReplyError('Invalid response structure from Gemini');
   }
 
   // Ensure confidence is in valid range
