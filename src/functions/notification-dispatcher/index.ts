@@ -150,7 +150,9 @@ async function handleSuccessNotification(
 
 // Resolve notification recipients from a Drive folder's collaborators.
 async function listFolderRecipients(
-  folderId: string,
+  // Undefined only for a calendar notification whose request carried no
+  // folder; Drive then rejects the lookup.
+  folderId: string | undefined,
   roles: string[]
 ): Promise<string[]> {
   const auth = await createDriveAuth([
