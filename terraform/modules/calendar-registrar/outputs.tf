@@ -1,11 +1,11 @@
 output "service_account_email" {
   description = "Email of the calendar-registrar service account"
-  value       = google_service_account.calendar_registrar.email
+  value       = module.function.service_account_email
 }
 
 output "function_name" {
   description = "Name of the calendar-registrar function"
-  value       = google_cloudfunctions2_function.calendar_registrar.name
+  value       = module.function.function_name
 }
 
 output "topic_name" {
