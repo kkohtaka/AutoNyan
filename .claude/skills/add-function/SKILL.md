@@ -99,27 +99,42 @@ no root edit is needed.
 ### Step 3 — Scaffold the Terraform module
 
 Create `terraform/modules/<name>/` (`main.tf`, `variables.tf`, `outputs.tf`) by
-adapting an existing module that uses the same trigger type. Follow the module
-pattern:
+adapting an existing wrapper module that uses the same trigger type. Every
+function module is a thin wrapper around the generic `terraform/modules/function`
+module (the Terraform Module Pattern in `CLAUDE.md`). Do not declare a
+`google_cloudfunctions2_function`, service account or IAM binding in the
+wrapper; pass them to the generic module as inputs:
 
-- A dedicated service account.
-- **Least-privilege** IAM — grant only the roles this trigger and business logic
-  require (e.g. storage object viewer for the bucket it reads, pubsub publisher
-  for the next stage). Do not over-grant.
-- A `google_cloudfunctions2_function` whose `entry_point` matches the exported
-  function name from Step 2 and whose `event_trigger` matches the chosen trigger
-  type (PubSub topic, or Storage object-finalized).
-- Inputs in `variables.tf` and any values other stages need (e.g. `topic_name`)
-  in `outputs.tf`.
-- If the function calls the Drive API, it borrows the environment Drive
-  identity instead of being shared on the folders itself (the Drive Identity
-  Pattern in `CLAUDE.md`): add a `google_service_account_iam_member` granting
-  `roles/iam.serviceAccountTokenCreator` on the identity to the function's
-  runtime account, and set `DRIVE_IDENTITY_EMAIL` in its environment variables.
-  Take both inputs (`drive_identity_service_account_name` and
+- `name` (the kebab-case function name, which also names the source archive),
+  `description`, and an `entry_point` that matches the exported function name
+  from Step 2.
+- `service_account`: `account_id` is at most 30 characters including the
+  environment prefix, so abbreviate it when the name is long.
+- Sizing: `max_instance_count`, `available_memory`, `timeout_seconds`, and
+  `environment_variables`.
+- The trigger: `trigger_topic_id` for `pubsub` (declare the
+  `google_pubsub_topic` in the wrapper and output its `topic_name`), or
+  `trigger_bucket` for `storage`. Set exactly one, and pass
+  `trigger_region = var.region`.
+- **Least-privilege** grants: only the roles this trigger and business logic
+  require. Use `bucket_roles` for the buckets it reads or writes,
+  `publisher_topics` for each topic it publishes to, and `project_roles` only
+  for a service with no resource-level binding (Firestore, Vertex AI). Do not
+  over-grant.
+- If the function calls the Drive API, set `drive_identity` (the Drive Identity
+  Pattern in `CLAUDE.md`). The generic module binds
+  `roles/iam.serviceAccountTokenCreator` on the identity and sets
+  `DRIVE_IDENTITY_EMAIL`. Take the two inputs
+  (`drive_identity_service_account_name` and
   `drive_identity_service_account_email`) from an existing Drive-consuming
   module, and build the client with `createDriveAuth(scopes)` from
   `autonyan-shared`. No sharing step follows the deploy.
+- Inputs go in `variables.tf`. In `outputs.tf`, put the values other stages
+  need (e.g. `topic_name`) and pass through the generic module's
+  `service_account_email` and `function_name`.
+
+A new function needs no `moved` blocks: those are only for resources that
+already exist under another address.
 
 ### Step 4 — Wire the module into main.tf and the pipeline
 

@@ -297,46 +297,71 @@ describe('myFunction', () => {
 
 ### Terraform Module Pattern
 
-Each function has a corresponding Terraform module:
+Each function has its own module directory, and that module is a thin wrapper
+around the generic `terraform/modules/function` module. The generic module
+creates what every function shares: the runtime service account, its grants,
+the optional Drive-identity binding, the source archive, and the function with
+its event trigger and retry policy. The wrapper keeps what is particular to the
+function: its trigger topic, any resource of its own (a key, a secret), its
+inputs, and the outputs other modules read.
 
 ```hcl
-# Module structure (terraform/modules/my-function/)
-# - main.tf (function, service account, IAM, triggers)
-# - variables.tf (inputs from parent)
-# - outputs.tf (values for other modules)
-
-# Service account with least privilege
-resource "google_service_account" "my_function_sa" {
-  account_id   = "my-function-sa"
-  display_name = "My Function Service Account"
+# terraform/modules/my-function/main.tf
+resource "google_pubsub_topic" "my_function_trigger" {
+  name = "${var.environment}-my-function-trigger"
 }
 
-# Cloud Function with event trigger
-resource "google_cloudfunctions2_function" "my_function" {
-  name     = "my-function"
-  location = var.region
+module "function" {
+  source = "../function"
 
-  build_config {
-    runtime     = "nodejs24"
-    entry_point = "myFunction"  # Must match the actual exported function name in the implementation
-    source {
-      storage_source {
-        bucket = var.function_bucket_name
-        object = google_storage_bucket_object.my_function_zip.name
-      }
-    }
+  project_id           = var.project_id
+  environment          = var.environment
+  region               = var.region
+  function_bucket_name = var.function_bucket_name
+
+  name        = "my-function"  # Function name without the environment prefix; also names the source archive
+  description = "What the function does (${var.environment})"
+  entry_point = "myFunction"   # Must match the exported function name in the implementation
+  service_account = {
+    account_id   = "${var.environment}-my-function-sa"
+    display_name = "My Function Service Account (${var.environment})"
+    description  = "Service account for my-function Cloud Function"
   }
 
-  service_config {
-    service_account_email = google_service_account.my_function_sa.email
-    # Memory, timeout, env vars...
-  }
+  max_instance_count    = 10
+  available_memory      = "512Mi"
+  timeout_seconds       = 300
+  environment_variables = { NEXT_STAGE_TOPIC = var.next_stage_topic_name }
 
-  event_trigger {
-    # PubSub or Storage event configuration
+  # Exactly one of trigger_topic_id and trigger_bucket
+  trigger_topic_id = google_pubsub_topic.my_function_trigger.id
+  trigger_region   = var.region
+
+  # Least privilege: one entry per grant the code needs
+  project_roles    = ["roles/datastore.user"]
+  bucket_roles     = { documents = { bucket = var.document_storage_bucket_name, role = "roles/storage.objectViewer" } }
+  publisher_topics = { next_stage = var.next_stage_topic_name }
+
+  # Only for a function that calls the Drive API; also sets DRIVE_IDENTITY_EMAIL
+  drive_identity = {
+    name  = var.drive_identity_service_account_name
+    email = var.drive_identity_service_account_email
   }
 }
 ```
+
+- The keys of `bucket_roles` and `publisher_topics`, and the role strings in
+  `project_roles`, become part of resource addresses. Renaming one destroys
+  and recreates that grant, so pick a stable key up front.
+- An existing resource moved into the generic module keeps its address only
+  through a `moved` block in the wrapper. Without one, Terraform destroys and
+  recreates it, which for a service account breaks every grant made to it
+  outside Terraform (Drive sharing, domain-wide delegation). Keep the blocks
+  until every environment has applied them.
+- The generic module deploys the function only after its grants exist. An
+  ordering on a resource outside the module has to go through a value the
+  function reads; a `depends_on` on the module call cycles whenever that
+  resource needs the module's service account.
 
 ### Specification Vectors Pattern
 
