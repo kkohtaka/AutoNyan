@@ -1,16 +1,16 @@
 output "service_account_email" {
   description = "Email of the document processor service account that needs Drive folder access"
-  value       = google_service_account.doc_processor_sa.email
+  value       = module.function.service_account_email
 }
 
 output "function_name" {
   description = "Name of the deployed document processor function"
-  value       = google_cloudfunctions2_function.doc_processor.name
+  value       = module.function.function_name
 }
 
 output "function_url" {
   description = "URL of the deployed document processor function"
-  value       = google_cloudfunctions2_function.doc_processor.service_config[0].uri
+  value       = module.function.function_uri
 }
 
 output "topic_name" {
