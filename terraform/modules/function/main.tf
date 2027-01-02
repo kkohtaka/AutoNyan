@@ -96,4 +96,12 @@ resource "google_cloudfunctions2_function" "this" {
       }
     }
   }
+
+  # The function acts on its first event as soon as it is live, so its grants
+  # must exist before it is deployed.
+  depends_on = [
+    google_project_iam_member.project,
+    google_storage_bucket_iam_member.bucket,
+    google_pubsub_topic_iam_member.publisher,
+  ]
 }

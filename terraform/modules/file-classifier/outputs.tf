@@ -1,11 +1,11 @@
 output "service_account_email" {
   description = "Email of the file-classifier service account"
-  value       = google_service_account.file_classifier.email
+  value       = module.function.service_account_email
 }
 
 output "function_name" {
   description = "Name of the file-classifier function"
-  value       = google_cloudfunctions2_function.file_classifier.name
+  value       = module.function.function_name
 }
 
 output "topic_name" {

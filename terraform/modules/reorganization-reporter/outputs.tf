@@ -1,11 +1,11 @@
 output "service_account_email" {
   description = "Email of the reorganization-reporter service account"
-  value       = google_service_account.reorganization_reporter.email
+  value       = module.function.service_account_email
 }
 
 output "function_name" {
   description = "Name of the reorganization-reporter function"
-  value       = google_cloudfunctions2_function.reorganization_reporter.name
+  value       = module.function.function_name
 }
 
 output "topic_name" {

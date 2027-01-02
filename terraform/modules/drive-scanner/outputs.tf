@@ -1,16 +1,16 @@
 output "service_account_email" {
   description = "Email of the drive scanner service account that needs Drive folder access"
-  value       = google_service_account.drive_scanner_sa.email
+  value       = module.function.service_account_email
 }
 
 output "function_name" {
   description = "Name of the deployed drive scanner function"
-  value       = google_cloudfunctions2_function.drive_scanner.name
+  value       = module.function.function_name
 }
 
 output "function_url" {
   description = "URL of the deployed drive scanner function"
-  value       = google_cloudfunctions2_function.drive_scanner.service_config[0].uri
+  value       = module.function.function_uri
 }
 
 output "topic_name" {
