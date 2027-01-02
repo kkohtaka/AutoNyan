@@ -80,6 +80,16 @@ resource "google_cloudfunctions2_function" "this" {
       var.drive_identity == null ? {} : { DRIVE_IDENTITY_EMAIL = var.drive_identity.email },
     )
     service_account_email = google_service_account.this.email
+
+    dynamic "secret_environment_variables" {
+      for_each = var.secret_environment_variables
+      content {
+        key        = secret_environment_variables.key
+        project_id = var.project_id
+        secret     = secret_environment_variables.value
+        version    = "latest"
+      }
+    }
   }
 
   event_trigger {

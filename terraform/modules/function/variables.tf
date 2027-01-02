@@ -69,6 +69,12 @@ variable "environment_variables" {
   default     = {}
 }
 
+variable "secret_environment_variables" {
+  description = "Environment variables read from Secret Manager at their latest version, as variable name to secret id"
+  type        = map(string)
+  default     = {}
+}
+
 variable "trigger_topic_id" {
   description = "Full resource ID of the Pub/Sub topic that triggers the function; set exactly one of this and trigger_bucket"
   type        = string

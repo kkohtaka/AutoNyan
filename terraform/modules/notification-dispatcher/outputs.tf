@@ -5,10 +5,10 @@ output "topic_name" {
 
 output "service_account_email" {
   description = "Email of the notification dispatcher service account"
-  value       = google_service_account.notification_dispatcher.email
+  value       = module.function.service_account_email
 }
 
 output "service_account_client_id" {
   description = "OAuth2 client ID of the notification dispatcher service account (used for Domain-Wide Delegation setup in Workspace Admin Console)"
-  value       = google_service_account.notification_dispatcher.unique_id
+  value       = module.function.service_account_unique_id
 }
